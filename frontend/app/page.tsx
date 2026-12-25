@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef, FormEvent } from "react";
+import { useState, useEffect, useEffectEvent, useRef, FormEvent } from "react";
 import {
   BarChart,
   Bar,
@@ -13,6 +13,9 @@ import {
   Cell,
 } from "recharts";
 import {
+  CircleCheck,
+  LoaderCircle,
+  TriangleAlert,
   Eye,
   EyeOff,
   House,
@@ -28,7 +31,7 @@ import {
   LayoutDashboard,
   ArrowLeftRight,
   Sparkles,
-  Wallet,
+  Search,
   ArrowDownLeft,
   ArrowUpRight,
   PiggyBank,
@@ -41,6 +44,7 @@ import {
   X,
   ReceiptText,
 } from "lucide-react";
+import { useReducedMotion } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 
 type Option = { name: string; id: number };
@@ -69,17 +73,18 @@ type Data = {
   };
   trends: { month: string; income: number; expenses: number; net: number }[];
 };
-const colors = [
-  "#135843",
-  "#70a889",
-  "#ebaa52",
-  "#a69bce",
-  "#7daac1",
-  "#e48a72",
-  "#a6c3bc",
-  "#d1da73",
-  "#bd8653",
-];
+// Tie each color to its category, even when monthly spending changes rank.
+const categoryColors: Record<string, string> = {
+  Rent: "#39caa2",
+  "Loan EMI": "#719bff",
+  "Food & delivery": "#efbd6b",
+  Shopping: "#ae97f3",
+  Transport: "#ec8687",
+  Subscriptions: "#83cfea",
+  Salary: "#79d3b7",
+  Internal: "#bec3ce",
+  Other: "#9aace2",
+};
 const categoriesUI: Record<string, typeof House> = {
   Rent: House,
   "Loan EMI": Landmark,
@@ -104,20 +109,35 @@ const label = (month: string) =>
   });
 const pages = ["Overview", "Transactions", "AI assistant"];
 const icons = [LayoutDashboard, ArrowLeftRight, Sparkles];
+class SessionExpired extends Error {}
+
 async function api(path: string, method = "GET", body?: unknown) {
-  const r = await fetch("/api/" + path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (r.status === 401 && method === "GET") return null;
-  const result = await r.json();
-  if (!r.ok)
-    throw Error(
-      typeof result.detail === "string"
-        ? result.detail
-        : "Check your details and try again.",
+  let r: Response;
+  try {
+    r = await fetch("/api/" + path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch {
+    throw new Error(
+      "Couldn’t reach PaisaGuard. Check your connection and try again.",
     );
+  }
+  if (r.status === 401 && path !== "login") throw new SessionExpired();
+  const result = await r.json().catch(() => null);
+  if (!r.ok || !result) {
+    const detail = result?.detail;
+    const field = Array.isArray(detail) ? detail[0]?.loc?.at(-1) : null;
+    throw new Error(
+      typeof detail === "string"
+        ? detail
+        : field
+          ? "Check the " + String(field).replaceAll("_", " ") + " field."
+          : "PaisaGuard is temporarily unavailable. Please try again.",
+    );
+  }
   return result;
 }
 function Brand() {
@@ -131,15 +151,23 @@ function Brand() {
     </div>
   );
 }
-function Overview({ data }: { data: Data }) {
+function Overview({
+  data,
+  hidden,
+  hide,
+}: {
+  data: Data;
+  hidden: boolean;
+  hide: (next: boolean) => void;
+}) {
   const s = data.summary;
-  const [hidden, hide] = useState(false);
+
   return (
     <>
       <div className="statement">
         <div className="landscape">
-          <div className="flex items-center gap-2">
-            <Wallet size={17} /> Available balance{" "}
+          <div className="balance-label flex items-center gap-2">
+            Available balance{" "}
             <button
               onClick={() => hide(!hidden)}
               aria-label={hidden ? "Show balance" : "Hide balance"}
@@ -147,7 +175,14 @@ function Overview({ data }: { data: Data }) {
               {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-          <div className="balance">{hidden ? "••••••" : money(s.balance)}</div>
+          <div
+            key={s.month}
+            className="balance"
+            data-long={money(s.balance).length > 10}
+            aria-live="polite"
+          >
+            {hidden ? "••••••" : money(s.balance)}
+          </div>
           <span>Across all accounts · {label(s.month)}</span>
         </div>
         <div className="figures">
@@ -167,7 +202,11 @@ function Overview({ data }: { data: Data }) {
                 <strong>{money(amount)}</strong>
               </div>
               {name === "Savings" && s.rate !== null && (
-                <span className="rate" title="Savings rate">
+                <span
+                  className="rate"
+                  data-positive={s.surplus > 0}
+                  title="Savings rate"
+                >
                   {s.rate}%
                 </span>
               )}
@@ -180,9 +219,14 @@ function Overview({ data }: { data: Data }) {
   );
 }
 function Charts({ data: d }: { data: Data }) {
+  const reduced = useReducedMotion();
   const parts = Object.entries(d.summary.spending)
     .sort((a, b) => b[1] - a[1])
-    .map(([name, value]) => ({ name, value }));
+    .map(([name, value]) => ({
+      name,
+      value,
+      color: categoryColors[name] ?? categoryColors.Other,
+    }));
   return (
     <div className="charts">
       <section>
@@ -190,11 +234,11 @@ function Charts({ data: d }: { data: Data }) {
           <h2>Monthly cash flow</h2>
           <div className="flex gap-4 text-xs">
             <span>
-              <i style={{ background: colors[0] }} />
+              <i style={{ background: "var(--income)" }} />
               Income
             </span>
             <span>
-              <i style={{ background: "#efb463" }} />
+              <i style={{ background: "var(--expenses)" }} />
               Expenses
             </span>
           </div>
@@ -205,12 +249,13 @@ function Charts({ data: d }: { data: Data }) {
               <CartesianGrid
                 vertical={false}
                 strokeDasharray="4 4"
-                stroke="#e4ebe7"
+                stroke="var(--line)"
               />
               <XAxis
                 dataKey="month"
                 tickFormatter={(m) => label(m).slice(0, 3)}
                 axisLine={false}
+                tick={{ fill: "var(--muted)" }}
                 tickLine={false}
                 dy={8}
               />
@@ -219,27 +264,39 @@ function Charts({ data: d }: { data: Data }) {
                 tickFormatter={(v) => money(v)}
                 tickLine={false}
                 axisLine={false}
+                tick={{ fill: "var(--muted)" }}
               />
               <Tooltip
-                cursor={{ fill: "#f4f6ef" }}
-                contentStyle={{ borderRadius: 12 }}
-                itemStyle={{ color: "#183d33" }}
+                isAnimationActive={!reduced}
+                cursor={{ fill: "var(--color-raised)" }}
+                contentStyle={{
+                  borderRadius: 8,
+                  background: "var(--color-raised)",
+                  border: "1px solid var(--line)",
+                }}
+                itemStyle={{ color: "var(--ink)" }}
                 formatter={(v) => money(Number(v))}
                 labelFormatter={(v) => label(String(v))}
               />
               <Bar
+                isAnimationActive={!reduced}
+                animationDuration={450}
+                animationBegin={0}
                 dataKey="income"
                 name="Income"
-                fill={colors[0]}
-                radius={[6, 6, 0, 0]}
-                maxBarSize={30}
+                fill="var(--income)"
+                radius={[3, 3, 0, 0]}
+                maxBarSize={24}
               />
               <Bar
+                isAnimationActive={!reduced}
+                animationDuration={450}
+                animationBegin={0}
                 dataKey="expenses"
                 name="Expenses"
-                fill="#efb463"
-                radius={[6, 6, 0, 0]}
-                maxBarSize={30}
+                fill="var(--expenses)"
+                radius={[3, 3, 0, 0]}
+                maxBarSize={24}
               />
             </BarChart>
           </ResponsiveContainer>
@@ -254,6 +311,9 @@ function Charts({ data: d }: { data: Data }) {
                 <div className="relative">
                   <PieChart width={172} height={172}>
                     <Pie
+                      isAnimationActive={!reduced}
+                      animationDuration={530}
+                      animationBegin={0}
                       data={parts}
                       dataKey="value"
                       innerRadius={63}
@@ -264,21 +324,26 @@ function Charts({ data: d }: { data: Data }) {
                       startAngle={90}
                       endAngle={-270}
                     >
-                      {parts.map((p, i) => (
-                        <Cell key={p.name} fill={colors[i]} />
+                      {parts.map((p) => (
+                        <Cell key={p.name} fill={p.color} />
                       ))}
                     </Pie>
                   </PieChart>
                   <div className="absolute inset-0 grid place-content-center text-center">
                     <small>Net expenses</small>
-                    <b className="text-xl">{money(d.summary.expenses)}</b>
+                    <b
+                      className="pie-total"
+                      data-long={money(d.summary.expenses).length > 9}
+                    >
+                      {money(d.summary.expenses)}
+                    </b>
                   </div>
                 </div>
               )}
               <div className="legend">
-                {parts.map(({ name, value }, i) => (
+                {parts.map(({ name, value, color }) => (
                   <div key={name} className="flex items-center text-sm gap-2">
-                    <i style={{ background: colors[i] }} />
+                    <i style={{ background: color }} />
                     {name}
                     <strong className="ml-auto">{money(value)}</strong>
                   </div>
@@ -299,53 +364,127 @@ export default function Home() {
     [rows, list] = useState<Row[]>([]),
     [page, go] = useState(0),
     [error, warn] = useState(""),
-    [busy, wait] = useState(true),
+    [pending, wait] = useState("initial"),
+    [hidden, hide] = useState(false),
+    [confirming, confirmDelete] = useState(false),
+    [notice, notify] = useState(""),
+    [draft, setDraft] = useState(""),
+    [question, asking] = useState(""),
+    [showPassword, reveal] = useState(false),
     [register, toggle] = useState(false),
-    [formId, resetForm] = useState(0),
     [editing, edit] = useState<Row>(),
     [kind, type] = useState("expense"),
     [chat, messages] = useState<string[]>([]);
+  const [retryMonth, setRetryMonth] = useState<string | null>(null);
+  const [modal, setModal] = useState(false);
+  const busy = Boolean(pending);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [query, search] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  async function run(work: () => Promise<void>) {
-    wait(true);
+  function clearSession() {
+    dialog.current?.close();
+    set(null);
+    list([]);
+    messages([]);
+    setDraft("");
+    search("");
+    go(0);
+    hide(false);
+    toggle(false);
+    reveal(false);
+    setModal(false);
+    edit(undefined);
+    confirmDelete(false);
+  }
+  useEffect(() => {
+    if (!modal) return;
+    const node = dialog.current;
+    if (!node) return;
+    if (!node.open) node.showModal();
+    if (confirming)
+      node.querySelector<HTMLButtonElement>(".delete-panel button")?.focus();
+    else node.querySelector("input")?.focus();
+  }, [modal, confirming]);
+  async function run(work: () => Promise<void>, action = "load") {
+    wait(action);
+    setRetryMonth(null);
     warn("");
+    notify("");
     try {
       await work();
     } catch (e) {
-      warn(e instanceof Error ? e.message : "Request failed");
+      if (e instanceof SessionExpired) {
+        clearSession();
+        if (action !== "initial" && action !== "logout")
+          warn("Your session ended. Sign in again.");
+      } else warn(e instanceof Error ? e.message : "Request failed.");
     } finally {
-      wait(false);
+      wait("");
+      asking("");
     }
-  }
-  async function load(month = "") {
-    const d = await api("dashboard" + (month ? "?month=" + month : ""));
-    if (!d) {
-      set(null);
-      list([]);
-      messages([]);
-      go(0);
-      return;
-    }
-    const items = await api("transactions?month=" + d.summary.month);
-    set(d);
-    list(items || []);
-    messages([]);
   }
   useEffect(() => {
-    const timer = setTimeout(() => run(() => load()), 0);
+    if (!notice) return;
+    const id = setTimeout(() => notify(""), 3200);
+    return () => clearTimeout(id);
+  }, [notice]);
+  useEffect(() => {
+    if (page === 2 && (question || chat.length || error))
+      chatEnd.current?.scrollIntoView({ block: "nearest" });
+  }, [page, question, chat, error]);
+  useEffect(() => {
+    if (data) document.title = pages[page] + " · PaisaGuard AI";
+    else document.title = "PaisaGuard AI";
+  }, [page, data]);
+  async function load(month = "") {
+    try {
+      const d = await api("dashboard" + (month ? "?month=" + month : ""));
+      const items = await api("transactions?month=" + d.summary.month);
+      set(d);
+      list(items);
+      setDraft("");
+      search("");
+      messages([]);
+    } catch (e) {
+      if (!(e instanceof SessionExpired)) setRetryMonth(month);
+      throw e;
+    }
+  }
+  const loadSession = useEffectEvent(() => run(() => load(), "initial"));
+  useEffect(() => {
+    const timer = setTimeout(() => loadSession(), 0);
     return () => clearTimeout(timer);
   }, []);
   function auth(path: string, body?: unknown) {
     run(async () => {
       await api(path, "POST", body);
+      if (path === "logout") return clearSession();
       await load();
-    });
+      reveal(false);
+    }, path);
   }
   const alert = error && (
-    <p role="alert" className="text-red-800 bg-red-50 p-3 rounded-xl">
+    <p role="alert" className="text-red-200 bg-red-950 p-3 rounded-xl">
       {error}
+      {retryMonth !== null && (
+        <button
+          className="ml-3 underline"
+          onClick={() => run(() => load(retryMonth), "initial")}
+        >
+          Retry
+        </button>
+      )}
     </p>
   );
+  if (!data && pending === "initial")
+    return (
+      <main className="boot" role="status">
+        <Brand />
+        <div className="track" />
+        <p>Opening PaisaGuard…</p>
+      </main>
+    );
   if (!data)
     return (
       <main className="welcome">
@@ -363,7 +502,7 @@ export default function Home() {
             </p>
           </div>
         </div>
-        <div className="access">
+        <div className="access" aria-busy={busy}>
           <div>
             <Brand />
             <h2>{register ? "Create your account" : "Welcome back"}</h2>
@@ -393,24 +532,42 @@ export default function Home() {
                   required
                 />
               </label>
-              <label>
-                Password
+              <div className="password-field">
+                <label htmlFor="password">Password</label>
                 <input
+                  id="password"
                   name="password"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   autoComplete={register ? "new-password" : "current-password"}
                   minLength={10}
                   required
                   placeholder="At least 10 characters"
                 />
-              </label>
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => reveal((v) => !v)}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
               <Button className="w-full" disabled={busy}>
+                {(pending === "login" || pending === "register") && (
+                  <LoaderCircle className="spinner" size={17} />
+                )}
                 {register ? "Create account" : "Sign in"}
               </Button>
             </form>
             <div className="switch">
               {register ? "Already registered?" : "New to PaisaGuard?"}{" "}
-              <button onClick={() => toggle(!register)}>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  warn("");
+                  reveal(false);
+                  toggle(!register);
+                }}
+              >
                 {register ? "Sign in" : "Create an account"}
               </button>
             </div>
@@ -421,7 +578,12 @@ export default function Home() {
               disabled={busy}
               onClick={() => auth("demo")}
             >
-              Explore demo <ArrowRight size={17} />
+              Explore demo{" "}
+              {pending === "demo" ? (
+                <LoaderCircle className="spinner" size={17} />
+              ) : (
+                <ArrowRight size={17} />
+              )}
             </Button>
             <small className="block text-center mt-3">
               Explore three months of sample transactions.
@@ -432,14 +594,16 @@ export default function Home() {
     );
   const { summary: s, accounts, categories } = data;
   function open(row?: Row) {
-    resetForm((id) => id + 1);
     warn("");
+    confirmDelete(false);
+    notify("");
+    setModal(true);
     edit(row);
     type(row?.kind || "expense");
-    dialog.current?.showModal();
   }
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || confirming) return;
     const f = Object.fromEntries(new FormData(e.currentTarget));
     const [whole, fraction = ""] = String(f.amount).split(".");
     const body = {
@@ -449,6 +613,14 @@ export default function Home() {
       account_id: Number(f.account_id),
       destination_id: f.destination_id ? Number(f.destination_id) : null,
     };
+    if (!Number.isSafeInteger(body.amount) || body.amount <= 0) {
+      warn("Enter an amount greater than zero.");
+      return;
+    }
+    if (body.account_id === body.destination_id) {
+      warn("Choose two different accounts.");
+      return;
+    }
     run(async () => {
       await api(
         "transactions" + (editing ? "/" + editing.id : ""),
@@ -457,18 +629,69 @@ export default function Home() {
       );
       dialog.current?.close();
       await load(String(f.date).slice(0, 7));
-    });
+      notify(editing ? "Transaction updated" : "Transaction added");
+    }, "save");
   }
-  function ask(question: string) {
-    if (!question.trim()) return;
+  function remove() {
+    if (!editing || busy) return;
     run(async () => {
-      const result = await api("chat", "POST", { month: s.month, question });
-      messages((prev) => [...prev, question, result.answer]);
-    });
+      await api("transactions/" + editing.id, "DELETE");
+      dialog.current?.close();
+      await load(s.month);
+      notify("Transaction deleted");
+    }, "delete");
   }
+  function ask(text: string) {
+    const prompt = text.trim();
+    if (!prompt || busy) return;
+    asking(prompt);
+    run(async () => {
+      const result = await api("chat", "POST", {
+        month: s.month,
+        question: prompt,
+      });
+      messages((prev) => [...prev, prompt, result.answer]);
+      if (draft.trim() === prompt) setDraft("");
+    }, "chat");
+  }
+  function navigate(next: number) {
+    search("");
+    go(next);
+    warn("");
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() =>
+      heading.current?.focus({ preventScroll: true }),
+    );
+  }
+  const visibleRows =
+    page === 0
+      ? rows.slice(0, 5)
+      : rows.filter((row) => {
+          const category = categories.find(
+            (c) => c.id === row.category_id,
+          )?.name;
+          return [row.merchant, category, row.kind]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.trim().toLowerCase());
+        });
   const internal = ["transfer", "repayment"].includes(kind);
   return (
     <div className="shell">
+      {busy && (
+        <div className="progress-line track" role="status">
+          <span className="sr-only">Working…</span>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="toast">
+          <CircleCheck size={18} />
+          {notice}
+          <button aria-label="Dismiss" onClick={() => notify("")}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <aside>
         <Brand />
         <nav aria-label="Main">
@@ -480,11 +703,7 @@ export default function Home() {
                 disabled={busy}
                 aria-current={page === i ? "page" : undefined}
                 className={page === i ? "active" : ""}
-                onClick={() => {
-                  go(i);
-                  window.scrollTo(0, 0);
-                  warn("");
-                }}
+                onClick={() => navigate(i)}
               >
                 <Icon size={18} />
                 {name}
@@ -511,7 +730,9 @@ export default function Home() {
       <main className="workspace">
         <header className="flex flex-wrap gap-4 items-center justify-between">
           <div className="flex gap-3 items-center">
-            <h1>{pages[page]}</h1>
+            <h1 key={page} tabIndex={-1} ref={heading}>
+              {pages[page]}
+            </h1>
           </div>
           <div className="flex gap-2 items-center">
             <div className="period">
@@ -538,25 +759,44 @@ export default function Home() {
             )}
           </div>
         </header>
-        {alert}
-        {page === 0 && <Overview data={data} />}
+        {page !== 2 && !modal && alert}
+        {page === 0 && <Overview data={data} hidden={hidden} hide={hide} />}
         {page !== 2 ? (
-          <section className="ledger">
+          <section className="ledger" key={page}>
             <div className="flex items-center justify-between mb-3">
               <h2>{page ? "All transactions" : "Recent transactions"}</h2>
               {!page && (
                 <button
                   className="more"
-                  onClick={() => {
-                    go(1);
-                    window.scrollTo(0, 0);
-                  }}
+                  disabled={busy}
+                  onClick={() => navigate(1)}
                 >
                   View all <ArrowRight size={16} />
                 </button>
               )}
             </div>
-            {rows.length > 0 && (
+            {page === 1 && (
+              <label className="search">
+                <Search size={17} />
+                <input
+                  type="search"
+                  aria-label="Search transactions"
+                  placeholder="Search merchant, category or type"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+            )}
+            {page === 1 && rows.length > 0 && !visibleRows.length && (
+              <div className="empty">
+                <Search />
+                <p>No matching transactions this month.</p>
+                <Button variant="outline" onClick={() => search("")}>
+                  Clear search
+                </Button>
+              </div>
+            )}
+            {visibleRows.length > 0 && (
               <div className="columns">
                 <span>Merchant</span>
                 <span>Category</span>
@@ -564,7 +804,7 @@ export default function Home() {
                 <span>Amount</span>
               </div>
             )}
-            {(page ? rows : rows.slice(0, 5)).map((row) => {
+            {visibleRows.map((row) => {
               const category =
                 categories.find((c) => c.id === row.category_id)?.name ||
                 "Other";
@@ -597,7 +837,15 @@ export default function Home() {
                     {row.date.slice(8)} {label(s.month)}
                   </span>
                   <span>
-                    <strong className={credit ? "text-emerald-700" : ""}>
+                    <strong
+                      className={
+                        credit
+                          ? "credit"
+                          : row.kind === "expense"
+                            ? "expense"
+                            : ""
+                      }
+                    >
                       {row.kind === "expense" ? "−" : credit ? "+" : ""}
                       {money(row.amount)}
                     </strong>
@@ -607,7 +855,19 @@ export default function Home() {
                 </button>
               );
             })}
-            {!rows.length && <p>Add your first transaction to get started.</p>}
+            {!rows.length && (
+              <div className="empty">
+                <ReceiptText />
+                <p>No transactions in {label(s.month)}.</p>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => open()}
+                >
+                  Add a transaction
+                </Button>
+              </div>
+            )}
           </section>
         ) : (
           <section className="assistant">
@@ -644,122 +904,177 @@ export default function Home() {
                   key={i}
                   className={
                     "p-4 rounded-xl whitespace-pre-wrap " +
-                    (i % 2 ? "bg-emerald-50" : "bg-neutral-50 text-right")
+                    (i % 2 ? "bg-tint" : "bg-raised text-right")
                   }
                 >
                   {msg}
                 </div>
               ))}
-              {busy && <p>Checking your summary…</p>}
+              {question && (
+                <>
+                  <div className="p-4 rounded-xl bg-raised">{question}</div>
+                  <p className="checking">
+                    <LoaderCircle size={16} className="spinner" />
+                    Checking your summary…
+                  </p>
+                </>
+              )}
+              {alert}
             </div>
+            <div ref={chatEnd} className="chat-end" />
             <form
               className="composer"
               onSubmit={(e) => {
                 e.preventDefault();
-                ask(String(new FormData(e.currentTarget).get("question")));
-                e.currentTarget.reset();
+                ask(draft);
               }}
             >
               <input
                 required
                 maxLength={800}
                 name="question"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                readOnly={busy}
                 aria-label="Question"
                 placeholder="Ask about your finances"
               />
-              <Button aria-label="Send" disabled={busy}>
+              <Button aria-label="Send" disabled={busy || !draft.trim()}>
                 <Send size={18} />
               </Button>
             </form>
           </section>
         )}
       </main>
-      <dialog
-        aria-label={editing ? "Edit transaction" : "Add transaction"}
-        ref={dialog}
-        onClose={() => warn("")}
-      >
-        <form key={formId} onSubmit={save} className="editor">
-          <div className="flex items-center justify-between">
-            <h2>{editing ? "Edit transaction" : "Add transaction"}</h2>
-            <button
-              aria-label="Close"
-              type="button"
-              onClick={() => dialog.current?.close()}
-            >
-              <X />
-            </button>
-          </div>
-          {alert}
-          <label>
-            Merchant
-            <input
-              required
-              name="merchant"
-              maxLength={90}
-              defaultValue={editing?.merchant}
-            />
-          </label>
-          <label>
-            Amount (₹)
-            <input
-              name="amount"
-              inputMode="decimal"
-              pattern="[0-9]+([.][0-9]{1,2})?"
-              required
-              defaultValue={editing ? (editing.amount / 100).toFixed(2) : ""}
-            />
-          </label>
-          <label>
-            Date
-            <input
-              type="date"
-              required
-              name="date"
-              defaultValue={editing?.date || s.month + "-01"}
-            />
-          </label>
-          <label>
-            Type
-            <select
-              name="kind"
-              value={kind}
-              onChange={(e) => type(e.target.value)}
-            >
-              {["expense", "income", "refund", "transfer", "repayment"].map(
-                (v) => (
-                  <option key={v}>{v}</option>
-                ),
-              )}
-            </select>
-          </label>
-          <label>
-            Category
-            <select name="category_id" defaultValue={editing?.category_id}>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Account
-            <select name="account_id" defaultValue={editing?.account_id}>
-              {accounts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {internal && (
-            <label>
-              Destination
-              <select
-                name="destination_id"
-                defaultValue={editing?.destination_id || accounts[1].id}
+      {modal && (
+        <dialog
+          aria-label={
+            confirming
+              ? "Delete transaction"
+              : editing
+                ? "Edit transaction"
+                : "Add transaction"
+          }
+          ref={dialog}
+          onClose={() => {
+            setModal(false);
+            edit(undefined);
+          }}
+          onCancel={(e) => {
+            if (!busy) warn("");
+            if (busy || confirming) {
+              e.preventDefault();
+              if (!busy) confirmDelete(false);
+            }
+          }}
+        >
+          {confirming && editing && (
+            <div className="delete-panel">
+              <TriangleAlert size={26} />
+              <h2>Delete transaction?</h2>
+              <p>
+                Remove {money(editing.amount)} for {editing.merchant} from your
+                ledger? This can’t be undone.
+              </p>
+              {alert}
+              <div className="flex gap-3">
+                <Button
+                  autoFocus
+                  disabled={busy}
+                  variant="outline"
+                  onClick={() => {
+                    warn("");
+                    confirmDelete(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button disabled={busy} className="danger" onClick={remove}>
+                  {busy ? "Deleting…" : "Delete transaction"}
+                </Button>
+              </div>
+            </div>
+          )}
+          <form
+            hidden={confirming}
+            onChange={() => {
+              if (error) warn("");
+            }}
+            onSubmit={save}
+            className="editor"
+          >
+            <div className="flex items-center justify-between">
+              <h2>{editing ? "Edit transaction" : "Add transaction"}</h2>
+              <button
+                aria-label="Close"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  warn("");
+                  dialog.current?.close();
+                }}
               >
+                <X />
+              </button>
+            </div>
+            {!confirming && alert}
+            <label>
+              Merchant
+              <input
+                required
+                name="merchant"
+                pattern=".*\S.*"
+                title="Enter a merchant name"
+                maxLength={90}
+                defaultValue={editing?.merchant}
+              />
+            </label>
+            <label>
+              Amount (₹)
+              <input
+                name="amount"
+                inputMode="decimal"
+                pattern="[0-9]+([.][0-9]{1,2})?"
+                required
+                defaultValue={editing ? (editing.amount / 100).toFixed(2) : ""}
+              />
+            </label>
+            <label>
+              Date
+              <input
+                type="date"
+                required
+                name="date"
+                defaultValue={editing?.date || s.month + "-01"}
+              />
+            </label>
+            <label>
+              Type
+              <select
+                name="kind"
+                value={kind}
+                onChange={(e) => type(e.target.value)}
+              >
+                {["expense", "income", "refund", "transfer", "repayment"].map(
+                  (v) => (
+                    <option key={v}>{v}</option>
+                  ),
+                )}
+              </select>
+            </label>
+            <label>
+              Category
+              <select name="category_id" defaultValue={editing?.category_id}>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Account
+              <select name="account_id" defaultValue={editing?.account_id}>
                 {accounts.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -767,32 +1082,43 @@ export default function Home() {
                 ))}
               </select>
             </label>
-          )}
-          <div className="flex gap-2">
-            <Button className="grow" disabled={busy}>
-              Save transaction
-            </Button>
-            {editing && (
-              <Button
-                type="button"
-                variant="outline"
-                aria-label="Delete"
-                disabled={busy}
-                onClick={() => {
-                  if (confirm("Delete this transaction?"))
-                    run(async () => {
-                      await api("transactions/" + editing.id, "DELETE");
-                      dialog.current?.close();
-                      await load(s.month);
-                    });
-                }}
-              >
-                <Trash2 size={18} />
-              </Button>
+            {internal && (
+              <label>
+                Destination
+                <select
+                  name="destination_id"
+                  defaultValue={editing?.destination_id || accounts[1].id}
+                >
+                  {accounts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
-          </div>
-        </form>
-      </dialog>
+            <div className="flex gap-2">
+              <Button className="grow" disabled={busy}>
+                {busy ? "Saving…" : "Save transaction"}
+              </Button>
+              {editing && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label="Delete"
+                  disabled={busy}
+                  onClick={() => {
+                    warn("");
+                    confirmDelete(true);
+                  }}
+                >
+                  <Trash2 size={18} />
+                </Button>
+              )}
+            </div>
+          </form>
+        </dialog>
+      )}
     </div>
   );
 }

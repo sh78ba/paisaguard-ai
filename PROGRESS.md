@@ -11,6 +11,10 @@ Implemented the platform foundation, migration, authenticated ledger, synthetic 
 
 The new layout passed frontend lint, Prettier and the production build. Chromium verified demo access, the balance toggle, month switching, creating, editing and deleting a transaction, and sign-out. Checked page width at nine sizes from 320 to 1440 pixels. No new Sarvam requests were made during this redesign.
 
+### Graphite interface
+
+Kept the graphite and mint design with the original silver rupee graphic. Added transaction search, responsive dialogs, status messages, network recovery and reduced-motion support. Chromium and WebKit passed the local production build checks with motion enabled and reduced. The checks covered nine widths from 320 to 1440 px, transaction changes, dashboard retry and sign-out. Chat responses and failures were simulated for the UI checks.
+
 ## Sarvam integration
 
 - Reviewed [docs index](https://docs.sarvam.ai/llms.txt), [AI developer instructions](https://docs.sarvam.ai/api/developer-tools/build-with-ai.md) and [chat completions](https://docs.sarvam.ai/api/token-factory/chat-completions).

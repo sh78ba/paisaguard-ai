@@ -40,6 +40,10 @@ Open [localhost:3000](http://localhost:3000). Next proxies /api to the backend. 
 3. Open AI assistant and ask “How much did I save?” With a valid key, expect ₹12,500.00 on an unchanged demo. Without a key the server returns 503 and setup guidance. Only send synthetic questions.
 4. Sign out and create an account with an email and at least ten password characters. The new ledger should be empty.
 
+## Interface
+
+Use Transactions to search by merchant, category or type in the selected month. The eye button hides the overview balance while you switch screens. It leaves other figures visible. The app follows your device’s reduced-motion preference. If a chat request fails, your typed question stays in the composer.
+
 ## Design and limitations
 
 Account opening balances and positive transaction amounts use integer paise. Refunds reduce expenses in the month received. Enter credit purchases as expenses and the later payment once as a repayment. Transfers and repayments move money between owned accounts and have zero effect on consolidated cash flow. Available balance includes all opening balances and cumulative net flows through the selected month. It includes card liabilities. Savings rate is undefined without income. The selector lists months with entries.

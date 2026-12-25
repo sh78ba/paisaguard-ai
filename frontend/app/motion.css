@@ -1,0 +1,152 @@
+/* Motion lives here so the static states work independently of animation. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes reveal-coin {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes progress {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(310%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .boot,
+  .access,
+  .poster,
+  .balance,
+  .delete-panel,
+  [role="alert"] {
+    animation: fade 0.2s ease-out;
+  }
+  .workspace h1,
+  .statement,
+  .assistant,
+  .ledger,
+  .messages > div,
+  .toast {
+    animation: enter 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .charts > section {
+    animation: enter 0.3s 0.06s ease-out backwards;
+  }
+  .charts > section + section {
+    animation-delay: 0.1s;
+  }
+  .statement ~ .ledger {
+    animation-delay: 0.14s;
+  }
+  .landscape:after,
+  .poster:before {
+    animation: reveal-coin 0.58s cubic-bezier(0.22, 0.85, 0.25, 1) backwards;
+  }
+  .spinner {
+    animation: spin 0.86s linear infinite;
+  }
+  .track:after {
+    animation: progress 1.15s ease-in-out infinite;
+  }
+  dialog[open] {
+    animation: settle 0.2s cubic-bezier(0.18, 0.82, 0.24, 1);
+  }
+  dialog[open]::backdrop {
+    animation: fade 0.18s ease;
+  }
+  button,
+  .row > svg,
+  .more svg,
+  .stamp,
+  input,
+  select,
+  .composer,
+  nav svg {
+    transition:
+      color 0.15s,
+      background-color 0.15s,
+      border-color 0.15s,
+      box-shadow 0.15s,
+      transform 0.18s;
+  }
+  button:not(:disabled, .row):active {
+    transform: scale(0.975);
+  }
+  @media (hover: hover) {
+    .row:hover > svg,
+    .more:hover svg {
+      transform: translateX(3px);
+      color: var(--color-primary);
+    }
+    .row:hover .stamp {
+      background: var(--color-tint);
+      color: var(--color-primary);
+    }
+    nav button:hover svg {
+      transform: translateY(-1px);
+    }
+    button.bg-primary:hover {
+      box-shadow: 0 3px 16px #43d6af1e;
+    }
+  }
+  @media (max-width: 600px) {
+    dialog[open] {
+      animation: sheet 0.26s cubic-bezier(0.18, 0.82, 0.24, 1);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
