@@ -1,5 +1,13 @@
 # Changelog
 
+## Day 2 — 2026-12-26
+
+- Added owner-scoped document jobs, file validation, Sarvam Extract, review and idempotent transaction imports with source references.
+- Added merchant rules, Sarvam 105B category suggestions and saved corrections.
+- Added eight deterministic spending checks, evidence, estimated savings, decision controls and a dashboard summary.
+- Added the synthetic December PDF download, responsive Documents and Money leaks screens and backend regression coverage.
+- Added Alembic revision `d2_documents`. Install updated backend requirements and migrate before starting.
+
 ## Day 1 — 2026-12-25
 
 - Added Next.js dashboard, demo onboarding, account access, transaction management and monthly summary chat.

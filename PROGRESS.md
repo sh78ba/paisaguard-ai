@@ -32,3 +32,21 @@ Savings: ₹12,500.00
 ```
 
 The result matches ₹45,000 income less ₹32,500 expenses.
+
+# Day 2 — 26 December 2026
+
+The Day 1 baseline passed seven tests, frontend lint and a production build before changes. Added Documents, reviewed transaction imports, merchant corrections and Money leaks. See [local verification](README.md#documents-and-money-leaks).
+
+## Sarvam integration and evidence
+
+Reviewed the [SDK guidance](https://docs.sarvam.ai/api/developer-tools/build-with-ai.md), [Extract overview](https://docs.sarvam.ai/doc-ai/extract/overview), [configuration](https://docs.sarvam.ai/doc-ai/extract/configuration), [supported formats](https://docs.sarvam.ai/doc-ai/api/document-intelligence/languages-formats-limits) and [result contract](https://docs.sarvam.ai/doc-ai/extract/response-format).
+
+- The server uses sarvamai 0.1.52 and AsyncSarvamAI.doc_ai.extract with sarvam-vision-v1, basic mode, a transaction schema, JSON output and a per-attempt idempotency key. It polls get_status and reads get_results only for completed jobs. Transient errors get up to three attempts per operation. Partial results cannot enter review.
+- Merchant corrections take precedence over deterministic rules. Up to 30 distinct unfamiliar descriptions per file go to the sarvam-105b categorise tool. Only allowlisted category labels are used. Unresolved entries default to Other for review.
+- Live SDK verification with a synthetic one-page bank statement matched all 19 rows on date, merchant, amount, direction, reference and currency. The unfamiliar merchant received a 105B suggestion. The database still held 75 ledger entries at Needs Review.
+- The first browser attempt timed out waiting for review. A fresh Chromium run against local production Next.js, FastAPI and PostgreSQL downloaded and uploaded the PDF (HTTP 202), reached Needs Review, compared all 19 rows against the generator and verified them individually. Confirmation returned HTTP 200 and the ledger contained 94 entries. Eight cards appeared. Evidence, Accept and Dismiss worked. No horizontal page overflow was detected at 320, 390, 768, 1024 or 1440 pixels on overview, upload, review, opportunities and the evidence drawer.
+- Only the synthetic bank PDF was verified against the live extraction API. JPEG, PNG and TIFF validation were exercised locally. Other document layouts remain unverified live. The worker is in-process and requires re-upload after interruption.
+
+## Verification
+
+PostgreSQL upgraded to d2_documents and Alembic detected no pending changes. All 18 tests passed, including the original seven, with one Starlette TestClient deprecation warning. The JPEG test caught a missing frame count attribute, now handled as a single frame. Ruff lint and format checks, ESLint, Prettier and the production build passed. No submission, publication or Git commit. Day 3 awaits a separate prompt.

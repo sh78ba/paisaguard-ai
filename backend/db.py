@@ -4,6 +4,7 @@ from pathlib import Path
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     ForeignKey,
@@ -98,11 +99,22 @@ class Transaction(Owned, Base):
             ["user_id", "category_id"],
             ["transaction_categories.user_id", "transaction_categories.id"],
         ),
+        ForeignKeyConstraint(
+            ["user_id", "document_id"],
+            ["documents.user_id", "documents.id"],
+            name="fk_document_owner",
+        ),
+        UniqueConstraint("document_id", "source_index", name="uq_document_row"),
         CheckConstraint("amount > 0"),
         CheckConstraint(
             "(kind IN ('transfer','repayment') AND destination_id IS NOT NULL AND destination_id <> account_id) OR (kind IN ('income','expense','refund') AND destination_id IS NULL)"
         ),
     )
+    document_id: Mapped[int | None]
+    source_index: Mapped[int | None]
+    reference: Mapped[str | None]
+    currency: Mapped[str | None]
+    direction: Mapped[str | None]
     account_id: Mapped[int]
     destination_id: Mapped[int | None]
     category_id: Mapped[int]
@@ -110,3 +122,42 @@ class Transaction(Owned, Base):
     kind: Mapped[str]
     amount: Mapped[int] = mapped_column(BigInteger)
     date: Mapped[date]
+
+
+class Document(Owned, Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("user_id", "digest"),
+        UniqueConstraint("user_id", "id"),
+    )
+    name: Mapped[str]
+    kind: Mapped[str]
+    digest: Mapped[str]
+    state: Mapped[str]
+    attempt: Mapped[str]
+    started: Mapped[datetime]
+    provider_id: Mapped[str | None]
+    error: Mapped[str | None]
+    result: Mapped[dict | None] = mapped_column(JSON)
+    drafts: Mapped[list | None] = mapped_column(JSON)
+    imported: Mapped[list | None] = mapped_column(JSON)
+
+
+class MerchantRule(Owned, Base):
+    __tablename__ = "merchant_rules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "merchant"),
+        ForeignKeyConstraint(
+            ["user_id", "category_id"],
+            ["transaction_categories.user_id", "transaction_categories.id"],
+        ),
+    )
+    merchant: Mapped[str]
+    category_id: Mapped[int]
+
+
+class Decision(Owned, Base):
+    __tablename__ = "leak_decisions"
+    __table_args__ = (UniqueConstraint("user_id", "opportunity"),)
+    opportunity: Mapped[str]
+    status: Mapped[str]

@@ -5,17 +5,30 @@ from typing import Annotated, Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import (
+    BackgroundTasks,
+    Cookie,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Response,
+    UploadFile,
+)
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 import assistant
+import documents
+import extraction
 import finance
+import leaks
 from db import (
     Account,
     Category,
+    Decision,
+    Document,
     Preferences,
     Profile,
     Transaction,
@@ -23,6 +36,7 @@ from db import (
     database,
     settings,
 )
+from statement import statement
 
 app = FastAPI()
 DB = Annotated[Session, Depends(database)]
@@ -32,6 +46,18 @@ Month = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
 
 @app.middleware("http")
 async def no_cache(request, call_next):
+    if request.method == "POST" and request.url.path.rstrip("/") == "/api/documents":
+        size = request.headers.get("content-length", "0")
+        if (
+            not size.isdecimal()
+            or len(size) > 12
+            or int(size) > extraction.LIMIT + 65536
+        ):
+            return Response(
+                '{"detail":"Choose one file up to 8 MB."}',
+                413,
+                media_type="application/json",
+            )
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -171,6 +197,7 @@ def dashboard(db: DB, user: Owner, month: Month | None = None):
 
     return dict(
         demo=user.demo,
+        leaks=opportunities(db, user, rows, categories, selected),
         summary=finance.summary(accounts, categories, rows, selected),
         trends=finance.trends(rows, months),
         accounts=options(accounts),
@@ -202,7 +229,7 @@ def find(db, user, model, key):
     return item
 
 
-def save(db, user, item, body):
+def apply_entry(db, user, item, body):
     find(db, user, Account, body.account_id)
     find(db, user, Category, body.category_id)
     internal = body.kind in ("transfer", "repayment")
@@ -216,6 +243,15 @@ def save(db, user, item, body):
     for key, value in body.model_dump().items():
         setattr(item, key, value)
     db.add(item)
+
+
+def save(db, user, item, body):
+    corrected = item.id and item.category_id != body.category_id
+    apply_entry(db, user, item, body)
+    if corrected:
+        documents.remember(db, user.id, body.merchant, body.category_id)
+    if item.document_id and body.kind not in ("transfer", "repayment"):
+        item.direction = "credit" if body.kind in ("refund", "income") else "debit"
     db.commit()
     db.refresh(item)
     return item
@@ -248,3 +284,123 @@ def chat(body: Question, db: DB, user: Owner):
     summary = finance.summary(*ledger(db, user), body.month)
     db.rollback()
     return {"answer": assistant.ask(body.question, summary)}
+
+
+@app.get("/api/documents/demo.pdf")
+def sample(user: Owner):
+    return Response(
+        statement(),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="Aranya-December-2026.pdf"'
+        },
+    )
+
+
+@app.post("/api/documents", status_code=202)
+def upload(
+    kind: documents.Kind, file: UploadFile, tasks: BackgroundTasks, db: DB, user: Owner
+):
+    name = (file.filename or "").replace("\\", "/").split("/")[-1]
+    try:
+        data = file.file.read(extraction.LIMIT + 1)
+        if len(name) > 160 or not name.isprintable():
+            raise ValueError("Invalid file name.")
+        extraction.validate_file(name, file.content_type, data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    finally:
+        file.file.close()
+    return documents.submit(db, user.id, name, kind, data, tasks)
+
+
+@app.get("/api/documents")
+def documents_list(db: DB, user: Owner):
+    documents.expire(db, user.id)
+    return [
+        documents.serialize(doc)
+        for doc in db.scalars(owned(Document, user).order_by(Document.started.desc()))
+    ]
+
+
+@app.get("/api/documents/{key}")
+def document_detail(key: int, db: DB, user: Owner):
+    documents.expire(db, user.id)
+    return documents.serialize(find(db, user, Document, key), True)
+
+
+class ConfirmRow(Entry):
+    index: int = Field(ge=0, strict=True)
+    reference: str = Field(max_length=120)
+    currency: Literal["INR"]
+    direction: Literal["credit", "debit"]
+    verified: Literal[True]
+
+
+class ImportBody(BaseModel):
+    rows: list[ConfirmRow] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/documents/{key}/confirm")
+def confirm(key: int, body: ImportBody, db: DB, user: Owner):
+    doc = db.scalar(owned(Document, user).where(Document.id == key).with_for_update())
+    if not doc:
+        raise HTTPException(404, "Document unavailable.")
+    if doc.state == "Completed":
+        return documents.serialize(doc)
+    if doc.state != "Needs Review":
+        raise HTTPException(409, "Document is not ready.")
+    seen = set()
+    imported = []
+    for row in body.rows:
+        if row.index >= len(doc.drafts) or row.index in seen:
+            raise HTTPException(422, "Invalid source row.")
+        seen.add(row.index)
+        if row.kind in ("income", "refund", "expense") and (
+            row.direction == "debit"
+        ) != (row.kind == "expense"):
+            raise HTTPException(422, "Check credit or debit and transaction type.")
+        item = Transaction(
+            user_id=user.id,
+            document_id=key,
+            source_index=row.index,
+            reference=row.reference or None,
+            currency=row.currency,
+            direction=row.direction,
+        )
+        entry = Entry.model_validate(row.model_dump(include=set(Entry.model_fields)))
+        apply_entry(db, user, item, entry)
+        if row.category_id != doc.drafts[row.index]["category_id"]:
+            documents.remember(db, user.id, row.merchant, row.category_id)
+        db.flush()
+        imported.append(item.id)
+    doc.state = "Completed"
+    doc.imported = imported
+    db.commit()
+    return documents.serialize(doc)
+
+
+def opportunities(db, user, rows, categories, month):
+    statuses = {d.opportunity: d.status for d in db.scalars(owned(Decision, user))}
+    return leaks.analyze(rows, categories, month, statuses)
+
+
+class Choice(BaseModel):
+    month: Month
+    status: Literal["Accepted", "Dismissed", "Pending"]
+
+
+@app.put("/api/leaks/{key}")
+def choose(key: str, body: Choice, db: DB, user: Owner):
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    _, categories, rows = ledger(db, user)
+    items = opportunities(db, user, rows, categories, body.month)["items"]
+    if not any(o["id"] == key for o in items):
+        raise HTTPException(404, "Opportunity unavailable. Refresh your overview.")
+    choice = db.scalar(owned(Decision, user).where(Decision.opportunity == key))
+    if not choice:
+        choice = Decision(user_id=user.id, opportunity=key)
+    choice.status = body.status
+    db.add(choice)
+    db.commit()
+    return {"status": choice.status}

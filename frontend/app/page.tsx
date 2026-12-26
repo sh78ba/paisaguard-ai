@@ -47,8 +47,15 @@ import {
 import { useReducedMotion } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 
+import { api, money, SessionExpired } from "@/lib/api";
+import Documents from "./documents";
+import { Leaks, LeakSummary, type Report } from "./leaks";
+import { Files, ScanSearch } from "lucide-react";
 type Option = { name: string; id: number };
 type Row = {
+  document_id?: number | null;
+  reference?: string | null;
+  source_index?: number | null;
   id: number;
   merchant: string;
   amount: number;
@@ -59,6 +66,7 @@ type Row = {
   kind: string;
 };
 type Data = {
+  leaks: Report;
   demo: boolean;
   accounts: Option[];
   categories: Option[];
@@ -95,51 +103,19 @@ const categoriesUI: Record<string, typeof House> = {
   Internal: ArrowLeftRight,
   Salary: Banknote,
 };
-const money = (value: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(value / 100);
 const label = (month: string) =>
   new Date(month + "-01T12:00").toLocaleDateString("en-IN", {
     month: "long",
     year: "numeric",
   });
-const pages = ["Overview", "Transactions", "AI assistant"];
-const icons = [LayoutDashboard, ArrowLeftRight, Sparkles];
-class SessionExpired extends Error {}
-
-async function api(path: string, method = "GET", body?: unknown) {
-  let r: Response;
-  try {
-    r = await fetch("/api/" + path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30000),
-    });
-  } catch {
-    throw new Error(
-      "Couldn’t reach PaisaGuard. Check your connection and try again.",
-    );
-  }
-  if (r.status === 401 && path !== "login") throw new SessionExpired();
-  const result = await r.json().catch(() => null);
-  if (!r.ok || !result) {
-    const detail = result?.detail;
-    const field = Array.isArray(detail) ? detail[0]?.loc?.at(-1) : null;
-    throw new Error(
-      typeof detail === "string"
-        ? detail
-        : field
-          ? "Check the " + String(field).replaceAll("_", " ") + " field."
-          : "PaisaGuard is temporarily unavailable. Please try again.",
-    );
-  }
-  return result;
-}
+const pages = [
+  "Overview",
+  "Transactions",
+  "AI assistant",
+  "Documents",
+  "Money leaks",
+];
+const icons = [LayoutDashboard, ArrowLeftRight, Sparkles, Files, ScanSearch];
 function Brand() {
   return (
     <div className="wordmark">
@@ -706,7 +682,10 @@ export default function Home() {
                 onClick={() => navigate(i)}
               >
                 <Icon size={18} />
-                {name}
+                <span className="nav-long">{name}</span>
+                <span className="nav-short">
+                  {["Home", "Activity", "Ask AI", "Docs", "Leaks"][i]}
+                </span>
               </button>
             );
           })}
@@ -735,23 +714,25 @@ export default function Home() {
             </h1>
           </div>
           <div className="flex gap-2 items-center">
-            <div className="period">
-              <CalendarDays size={16} />
-              <select
-                aria-label="Month"
-                disabled={busy}
-                className="py-2.5 text-sm"
-                value={s.month}
-                onChange={(e) => run(() => load(e.target.value))}
-              >
-                {data.trends.map((t) => (
-                  <option key={t.month} value={t.month}>
-                    {label(t.month)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {page !== 2 && (
+            {page !== 3 && (
+              <div className="period">
+                <CalendarDays size={16} />
+                <select
+                  aria-label="Month"
+                  disabled={busy}
+                  className="py-2.5 text-sm"
+                  value={s.month}
+                  onChange={(e) => run(() => load(e.target.value))}
+                >
+                  {data.trends.map((t) => (
+                    <option key={t.month} value={t.month}>
+                      {label(t.month)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {page < 2 && (
               <Button disabled={busy} onClick={() => open()}>
                 <Plus size={16} />
                 Add entry
@@ -761,7 +742,37 @@ export default function Home() {
         </header>
         {page !== 2 && !modal && alert}
         {page === 0 && <Overview data={data} hidden={hidden} hide={hide} />}
-        {page !== 2 ? (
+        {page === 0 && (
+          <LeakSummary
+            report={data.leaks}
+            hidden={hidden}
+            open={() => navigate(4)}
+          />
+        )}
+        {page === 3 ? (
+          <Documents
+            accounts={data.accounts}
+            categories={data.categories}
+            run={run}
+            busy={busy}
+            imported={async (month) => {
+              await load(month);
+              navigate(4);
+              notify("Verified entries imported");
+            }}
+          />
+        ) : page === 4 ? (
+          <Leaks
+            report={data.leaks}
+            busy={busy}
+            choose={(id, status) =>
+              run(async () => {
+                await api("leaks/" + id, "PUT", { month: s.month, status });
+                await load(s.month);
+              })
+            }
+          />
+        ) : page !== 2 ? (
           <section className="ledger" key={page}>
             <div className="flex items-center justify-between mb-3">
               <h2>{page ? "All transactions" : "Recent transactions"}</h2>
@@ -1017,6 +1028,13 @@ export default function Home() {
                 <X />
               </button>
             </div>
+            {editing?.document_id && (
+              <p>
+                Document #{editing.document_id} · Row{" "}
+                {(editing.source_index ?? 0) + 1}{" "}
+                {editing.reference && " · " + editing.reference}
+              </p>
+            )}
             {!confirming && alert}
             <label>
               Merchant
