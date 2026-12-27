@@ -25,7 +25,7 @@ import {
   Tv,
   Landmark,
   ArrowRight,
-  CornerDownLeft,
+  Calculator,
   CreditCard,
   Banknote,
   LayoutDashboard,
@@ -39,7 +39,6 @@ import {
   Plus,
   CalendarDays,
   ChevronRight,
-  Send,
   Trash2,
   X,
   ReceiptText,
@@ -51,6 +50,8 @@ import { api, money, SessionExpired } from "@/lib/api";
 import Documents from "./documents";
 import { Leaks, LeakSummary, type Report } from "./leaks";
 import { Files, ScanSearch } from "lucide-react";
+import Assistant from "./assistant";
+import { Simulator } from "./purchase";
 type Option = { name: string; id: number };
 type Row = {
   document_id?: number | null;
@@ -114,8 +115,16 @@ const pages = [
   "AI assistant",
   "Documents",
   "Money leaks",
+  "Should I buy?",
 ];
-const icons = [LayoutDashboard, ArrowLeftRight, Sparkles, Files, ScanSearch];
+const icons = [
+  LayoutDashboard,
+  ArrowLeftRight,
+  Sparkles,
+  Files,
+  ScanSearch,
+  Calculator,
+];
 function Brand() {
   return (
     <div className="wordmark">
@@ -344,17 +353,13 @@ export default function Home() {
     [hidden, hide] = useState(false),
     [confirming, confirmDelete] = useState(false),
     [notice, notify] = useState(""),
-    [draft, setDraft] = useState(""),
-    [question, asking] = useState(""),
     [showPassword, reveal] = useState(false),
     [register, toggle] = useState(false),
     [editing, edit] = useState<Row>(),
-    [kind, type] = useState("expense"),
-    [chat, messages] = useState<string[]>([]);
+    [kind, type] = useState("expense");
   const [retryMonth, setRetryMonth] = useState<string | null>(null);
   const [modal, setModal] = useState(false);
   const busy = Boolean(pending);
-  const chatEnd = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [query, search] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -362,8 +367,7 @@ export default function Home() {
     dialog.current?.close();
     set(null);
     list([]);
-    messages([]);
-    setDraft("");
+
     search("");
     go(0);
     hide(false);
@@ -397,7 +401,6 @@ export default function Home() {
       } else warn(e instanceof Error ? e.message : "Request failed.");
     } finally {
       wait("");
-      asking("");
     }
   }
   useEffect(() => {
@@ -405,10 +408,6 @@ export default function Home() {
     const id = setTimeout(() => notify(""), 3200);
     return () => clearTimeout(id);
   }, [notice]);
-  useEffect(() => {
-    if (page === 2 && (question || chat.length || error))
-      chatEnd.current?.scrollIntoView({ block: "nearest" });
-  }, [page, question, chat, error]);
   useEffect(() => {
     if (data) document.title = pages[page] + " · PaisaGuard AI";
     else document.title = "PaisaGuard AI";
@@ -419,9 +418,8 @@ export default function Home() {
       const items = await api("transactions?month=" + d.summary.month);
       set(d);
       list(items);
-      setDraft("");
+
       search("");
-      messages([]);
     } catch (e) {
       if (!(e instanceof SessionExpired)) setRetryMonth(month);
       throw e;
@@ -617,19 +615,6 @@ export default function Home() {
       notify("Transaction deleted");
     }, "delete");
   }
-  function ask(text: string) {
-    const prompt = text.trim();
-    if (!prompt || busy) return;
-    asking(prompt);
-    run(async () => {
-      const result = await api("chat", "POST", {
-        month: s.month,
-        question: prompt,
-      });
-      messages((prev) => [...prev, prompt, result.answer]);
-      if (draft.trim() === prompt) setDraft("");
-    }, "chat");
-  }
   function navigate(next: number) {
     search("");
     go(next);
@@ -684,7 +669,7 @@ export default function Home() {
                 <Icon size={18} />
                 <span className="nav-long">{name}</span>
                 <span className="nav-short">
-                  {["Home", "Activity", "Ask AI", "Docs", "Leaks"][i]}
+                  {["Home", "Activity", "Ask AI", "Docs", "Leaks", "Buy"][i]}
                 </span>
               </button>
             );
@@ -740,7 +725,7 @@ export default function Home() {
             )}
           </div>
         </header>
-        {page !== 2 && !modal && alert}
+        {!modal && alert}
         {page === 0 && <Overview data={data} hidden={hidden} hide={hide} />}
         {page === 0 && (
           <LeakSummary
@@ -749,7 +734,9 @@ export default function Home() {
             open={() => navigate(4)}
           />
         )}
-        {page === 3 ? (
+        {page === 5 ? (
+          <Simulator key={s.month} month={s.month} run={run} busy={busy} />
+        ) : page === 3 ? (
           <Documents
             accounts={data.accounts}
             categories={data.categories}
@@ -881,80 +868,7 @@ export default function Home() {
             )}
           </section>
         ) : (
-          <section className="assistant">
-            <div className="assistantTitle">
-              <span>
-                <Sparkles size={26} />
-              </span>
-              <h2>Ask about {label(s.month)}</h2>
-              <p>
-                Ask about income, spending or savings. Sarvam receives your
-                question. Your ledger stays here.
-              </p>
-            </div>
-            <div className="suggestions">
-              {[
-                "How much did I save?",
-                "Break down my spending",
-                "What is my balance?",
-              ].map((q) => (
-                <Button
-                  key={q}
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => ask(q)}
-                >
-                  {q}
-                  <CornerDownLeft size={14} />
-                </Button>
-              ))}
-            </div>
-            <div className="messages" aria-live="polite">
-              {chat.map((msg, i) => (
-                <div
-                  key={i}
-                  className={
-                    "p-4 rounded-xl whitespace-pre-wrap " +
-                    (i % 2 ? "bg-tint" : "bg-raised text-right")
-                  }
-                >
-                  {msg}
-                </div>
-              ))}
-              {question && (
-                <>
-                  <div className="p-4 rounded-xl bg-raised">{question}</div>
-                  <p className="checking">
-                    <LoaderCircle size={16} className="spinner" />
-                    Checking your summary…
-                  </p>
-                </>
-              )}
-              {alert}
-            </div>
-            <div ref={chatEnd} className="chat-end" />
-            <form
-              className="composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                ask(draft);
-              }}
-            >
-              <input
-                required
-                maxLength={800}
-                name="question"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                readOnly={busy}
-                aria-label="Question"
-                placeholder="Ask about your finances"
-              />
-              <Button aria-label="Send" disabled={busy || !draft.trim()}>
-                <Send size={18} />
-              </Button>
-            </form>
-          </section>
+          <Assistant key={s.month} month={s.month} run={run} busy={busy} />
         )}
       </main>
       {modal && (

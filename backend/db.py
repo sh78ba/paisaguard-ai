@@ -161,3 +161,12 @@ class Decision(Owned, Base):
     __table_args__ = (UniqueConstraint("user_id", "opportunity"),)
     opportunity: Mapped[str]
     status: Mapped[str]
+
+
+class Conversation(Owned, Base):
+    __tablename__ = "conversations"
+    month: Mapped[str]
+    question: Mapped[str]
+    answer: Mapped[str]
+    results: Mapped[list] = mapped_column(JSON)
+    created: Mapped[datetime]

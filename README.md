@@ -18,10 +18,10 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 alembic upgrade head
-uvicorn main:app --host 127.0.0.1 --port 18123
+uvicorn main:app --host 127.0.0.1 --port 18123 --timeout-keep-alive 65
 ```
 
-Alternatively point DATABASE_URL in backend/.env to an empty local PostgreSQL database using the postgresql+psycopg driver and skip Docker. For chat and document extraction, set SARVAM_API_KEY in the project root .env and restart FastAPI. The dashboard uses sarvam-105b. FastAPI also accepts a nonempty backend/.env override. Process environment variables take precedence. Keep keys out of the frontend. SARVAM_TIMEOUT defaults to 20 seconds. Enable SECURE_COOKIE for HTTPS.
+Alternatively point DATABASE_URL in backend/.env to an empty local PostgreSQL database using the postgresql+psycopg driver and skip Docker. For chat, voice and document extraction, set SARVAM_API_KEY in the project root .env and restart FastAPI. The dashboard uses sarvam-105b. FastAPI also accepts a nonempty backend/.env override. Process environment variables take precedence. Keep keys out of the frontend. SARVAM_TIMEOUT defaults to 20 seconds. Enable SECURE_COOKIE for HTTPS.
 
 In another terminal from the root run
 
@@ -37,8 +37,26 @@ Open [localhost:3000](http://localhost:3000). Next proxies /api to the backend. 
 
 1. Click **Explore demo** for a new isolated ledger of 75 transactions from September through November 2026. Each month has ₹45,000 income, ₹32,500 net expenses and ₹12,500 savings (27.78%). The November closing balance is ₹37,500.
 2. Switch months and check the balance. Add an expense, open its row under Transactions, edit and delete it. The figures should return to their original values.
-3. Open AI assistant and ask “How much did I save?” With a valid key, expect ₹12,500.00 on an unchanged demo. Without a key the server returns 503 and setup guidance. Only send synthetic questions.
+3. Open AI assistant and ask “How much did I save?” With a valid key, expect ₹12,500.00 on an unchanged demo. Without a key the agent emits an SSE error with status 503 and setup guidance. Only send synthetic questions.
 4. Sign out and create an account with an email and at least ten password characters. The new ledger should be empty.
+
+## Voice assistant and purchase comparisons
+
+On an existing installation run `alembic upgrade head` in the activated backend environment, then restart both services. Revision `d3_conversations` adds per-user history. The standalone simulator works without a Sarvam key.
+
+1. Open **Explore demo → AI assistant** and select November 2026. Choose **Auto** or a language. On localhost or HTTPS, grant microphone permission and press **Record**. Ask “Can I afford a ₹25,000 phone next month?” and stop. Alternatively use **Upload audio** with a browser-decodable clip up to 12 MiB and 30 seconds.
+2. Check the editable transcript, especially the price. Use digits for amounts, annual rates and terms. Select **Send** to run the assistant. Watch the tool status and compare cash, waiting and EMI. Reopen the assistant for saved results. A failed transcription can be retried from browser memory. No automatic resubmission.
+3. Open **Should I buy?** to change the date, method, priority, down payment, term, rate, monthly target or reserve. Select **Compare options**. Try 0% to see how the financing cost changes. Neither path writes transactions.
+
+The browser stops recording at 29 seconds and converts audio to mono 16 kHz PCM WAV. The server accepts at most 30 seconds. The speech service receives the audio. PaisaGuard does not store audio in its database. English, Hindi and Assamese use en-IN, hi-IN and as-IN. Hinglish uses hi-IN with codemix. Auto uses unknown. The interface and verified explanations are in English.
+
+The server reads the owner from the session. POST /api/agent streams tool_started, tool_completed, result, delta, error and done events. Each question allows up to five distinct read-only financial tools. Sarvam receives the question, selected month and concise verified facts, with no raw ledger rows attached. It selects tools and orders explanatory facts. Python renders every financial statement and number. The original /api/chat endpoint remains available. GET /api/history?month=2026-11 returns up to 50 recent successful turns for that month. Stored results are snapshots. Each question is evaluated independently.
+
+### Simulator assumptions
+
+The selected ledger close is the starting balance. The earliest purchase is the first day of the next month. Future complete months repeat the selected cash flow less a monthly savings target (default 10% of income). The buffer includes an emergency reserve (default one month of rent, food, transport and existing EMI) plus upcoming subscriptions estimated from the selected month. These are estimates from history, with no actual bill calendar or intramonth salary forecast. The example compares cash at the requested date, the earliest affordable cash date from ledger close and financing at the requested date.
+
+Financing defaults to 12 months at 12% nominal annual interest with zero down. Monthly reducing-balance interest and instalments round to the nearest paise, with the final instalment adjusted to settle the balance. The largest instalment must fit the surplus after the monthly target. Immediate EMI cash excludes future instalments. Fees are excluded. Without recorded income and positive spending, the verdict is insufficient data. These scenarios are illustrative.
 
 ## Documents and Money leaks
 

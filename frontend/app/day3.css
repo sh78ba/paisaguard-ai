@@ -1,0 +1,123 @@
+.agent,
+.simulator {
+  max-width: 980px;
+  margin: auto;
+}
+.voice-tools,
+.suggestions,
+.suggestions small,
+.ask {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.voice-tools {
+  align-items: end;
+}
+.voice-tools input[hidden] {
+  display: none;
+}
+.voice-tools label {
+  min-width: 140px;
+}
+.ask {
+  background: var(--canvas);
+  padding: 10px;
+  border: 1px solid #404348;
+  border-radius: 14px;
+  flex-wrap: nowrap;
+}
+.ask:focus-within {
+  border-color: var(--color-primary);
+}
+.ask textarea {
+  resize: vertical;
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  font-size: 16px;
+  padding: 6px;
+}
+.suggestions button,
+.suggestions small {
+  border-radius: 18px;
+  color: var(--muted);
+  padding: 7px 12px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+}
+.suggestions button:hover,
+.suggestions small {
+  background: var(--color-tint);
+  color: var(--color-primary);
+}
+.turn {
+  border-bottom: 1px solid var(--line);
+  padding: 16px 0 26px;
+}
+.turn > strong {
+  justify-self: end;
+  border-radius: 15px 15px 2px 15px;
+  padding: 12px 16px;
+  background: var(--color-raised);
+}
+.purchase-fields,
+.metrics,
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.purchase-fields label {
+  min-width: 0;
+}
+.metrics div,
+.choices > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.choices > div {
+  background: var(--canvas);
+  padding: 16px;
+  border-radius: 12px;
+}
+.choices b {
+  font-size: 22px;
+}
+.analysis summary {
+  cursor: pointer;
+  color: var(--color-primary);
+}
+@media (max-width: 1030px) {
+  .nav-long {
+    display: none;
+  }
+  .nav-short {
+    display: inline;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    padding-inline: 2px;
+  }
+  nav button {
+    font-size: 10px;
+    min-width: 0;
+    padding-inline: 0;
+  }
+  .agent .surface {
+    padding: 13px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .voice-tools label {
+    width: 100%;
+  }
+  .voice-tools button {
+    padding-inline: 10px;
+  }
+}

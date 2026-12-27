@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -14,19 +15,24 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+import agent
 import assistant
 import documents
 import extraction
 import finance
 import leaks
+import purchase
+import speech
 from db import (
     Account,
     Category,
+    Conversation,
     Decision,
     Document,
     Preferences,
@@ -275,6 +281,7 @@ def delete(key: int, db: DB, user: Owner):
 
 
 class Question(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=800)
     month: Month
 
@@ -404,3 +411,109 @@ def choose(key: str, body: Choice, db: DB, user: Owner):
     db.add(choice)
     db.commit()
     return {"status": choice.status}
+
+
+class PurchaseRequest(purchase.Purchase):
+    month: Month
+
+
+@app.post("/api/purchase")
+def simulate(body: PurchaseRequest, db: DB, user: Owner):
+    try:
+        return purchase.simulate(finance.summary(*ledger(db, user), body.month), body)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.post("/api/speech")
+def speech_input(language: speech.Language, file: UploadFile, user: Owner):
+    try:
+        data = file.file.read(speech.LIMIT + 1)
+    finally:
+        file.file.close()
+    return speech.transcribe(data, language)
+
+
+@app.get("/api/history")
+def history(month: Month, db: DB, user: Owner):
+    items = db.scalars(
+        owned(Conversation, user)
+        .where(Conversation.month == month)
+        .order_by(Conversation.id.desc())
+        .limit(50)
+    ).all()
+    return [
+        dict(id=t.id, question=t.question, answer=t.answer, results=t.results)
+        for t in reversed(items)
+    ]
+
+
+def frame(event, value):
+    return f"event: {event}\ndata: {json.dumps(value)}\n\n"
+
+
+@app.post("/api/agent")
+def stream(body: Question, db: DB, user: Owner):
+    accounts, categories, rows = ledger(db, user)
+    month = body.month
+    uid = user.id
+    prior = purchase.shift(month, -1)
+    previous = [r for r in rows if prior and finance.month(r) == prior[:7]]
+    context = dict(
+        summary=finance.summary(accounts, categories, rows, month),
+        transactions=[
+            dict(
+                date=r.date.isoformat(),
+                merchant=r.merchant,
+                amount=r.amount,
+                kind=r.kind,
+            )
+            for r in rows
+            if finance.month(r) == month
+        ],
+        previous=finance.total_expenses(previous) if previous else None,
+        leaks=opportunities(db, user, rows, categories, month),
+    )
+    engine = db.get_bind()
+    db.rollback()
+
+    def events():
+        results = []
+        answer = ""
+        try:
+            for event, value in agent.run(body.question, context):
+                if event == "result":
+                    results.append(value)
+                elif event == "delta":
+                    answer += value
+                yield frame(event, value)
+            with Session(engine) as write:
+                write.add(
+                    Conversation(
+                        user_id=uid,
+                        month=month,
+                        question=body.question,
+                        answer=answer.strip(),
+                        results=results,
+                        created=now(),
+                    )
+                )
+                write.commit()
+            yield frame("done", True)
+        except HTTPException as e:
+            yield frame("error", dict(message=e.detail, status=e.status_code))
+            yield frame("done", False)
+        except Exception:
+            yield frame(
+                "error",
+                dict(
+                    message="Unable to complete the response. Please retry.", status=500
+                ),
+            )
+            yield frame("done", False)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store, no-transform"},
+    )

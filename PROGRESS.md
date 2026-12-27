@@ -50,3 +50,24 @@ Reviewed the [SDK guidance](https://docs.sarvam.ai/api/developer-tools/build-wit
 ## Verification
 
 PostgreSQL upgraded to d2_documents and Alembic detected no pending changes. All 18 tests passed, including the original seven, with one Starlette TestClient deprecation warning. The JPEG test caught a missing frame count attribute, now handled as a single frame. Ruff lint and format checks, ESLint, Prettier and the production build passed. No submission, publication or Git commit. Day 3 awaits a separate prompt.
+
+# Day 3 — 27 December 2026
+
+The baseline passed all 18 tests, ESLint and the production build. The Day 3 changes add a bounded read-only assistant, saved monthly conversation snapshots, speech transcription and the purchase simulator. Local steps and assumptions are in [README.md](README.md#voice-assistant-and-purchase-comparisons).
+
+## Product verification
+
+| Product | Official operation | Implementation | Feature and live status |
+| --- | --- | --- | --- |
+| Saaras v4 | [speech_to_text.transcribe](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), saaras:v4 | backend/speech.py, frontend/lib/voice.ts, frontend/app/assistant.tsx | Live English auto-detection passed via synthetic Chromium microphone input and separate WAV upload. Hindi, Hinglish and Assamese request mappings tested locally only. |
+| Sarvam 105B | [chat.completions_v2](https://docs.sarvam.ai/api/token-factory/chat-completions), sarvam-105b | backend/agent.py, backend/main.py, backend/purchase.py | Live purchase intent, explanation selection, streamed comparison and savings question passed. |
+| Document AI | [doc_ai.extract, get_status, get_results](https://docs.sarvam.ai/doc-ai/extract/overview), sarvam-vision-v1 | backend/extraction.py, backend/documents.py | Live synthetic PDF recheck matched 19 of 19 entries on six fields. Needs Review left all 75 original transactions intact. |
+
+The agent can invoke get_financial_summary, get_transactions, get_spending_by_category, compare_monthly_spending, get_recurring_payments, detect_money_leaks, calculate_cash_flow, simulate_purchase and calculate_emi. It can run up to five distinct financial tools before final explanation selection. Pydantic rejects unknown fields. Only server-rendered facts and cards are shown. The user's session supplies ownership. No model chain of thought is displayed or saved.
+
+## Verification
+
+- PostgreSQL upgraded to d3_conversations and Alembic found no pending schema changes. All 34 tests passed, with one existing Starlette TestClient deprecation warning. Ruff, ESLint, Prettier and the Next production build passed.
+- Chromium used a synthesized question through a simulated microphone. The final production build run transcribed “Can I afford a 25000 rupee phone next month?” and sent it without edits. The November demo returned ₹12,500 cash left against a ₹29,000 buffer. The earliest projected cash date was 1 March 2027. Default financing gave ₹2,221.22 regular instalments and ₹1,654.65 interest. The standalone zero-rate case showed ₹2,083.33 regular instalments.
+- Earlier testing exposed a duplicate simulation. Already executed tools are now removed from the choices and duplicate execution is blocked. A later local proxy connection reset interrupted one transcription. Added an explicit clip retry and ran the final check with a 65-second API keep-alive. Recording, upload, saved history with a single comparison and the savings question passed. No horizontal page overflow on assistant results or simulator at 320, 390, 768, 1024 and 1440 px. Physical microphones and non-English recordings remain untested live.
+- No full digital twin or advanced savings goals. Day 4 awaits a separate prompt.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Day 3 — 2026-12-27
+
+- Added microphone and file transcription with Saaras v4, language selection, an editable transcript and clip retry.
+- Added nine validated Sarvam 105B finance tools, streamed activity and results, and authenticated conversation history. Migrate to `d3_conversations`.
+- Added the Should I buy? simulator and comparison charts with integer-paise cash projections, configurable buffers and Decimal loan amortisation.
+- Added backend regression tests and repeated synthetic live checks for all three Sarvam integrations.
+
 ## Day 2 — 2026-12-26
 
 - Added owner-scoped document jobs, file validation, Sarvam Extract, review and idempotent transaction imports with source references.
