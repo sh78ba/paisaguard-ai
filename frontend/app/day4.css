@@ -1,0 +1,196 @@
+.workspace,
+.workspace fieldset,
+.workspace > * {
+  min-width: 0;
+}
+.workspace header {
+  row-gap: 14px;
+}
+.workspace h2 {
+  line-height: 1.3;
+}
+.workspace p {
+  line-height: 1.6;
+}
+.workspace :is(button, input, select, summary, textarea) {
+  scroll-margin-block: 100px;
+}
+.workspace button:disabled {
+  cursor: default;
+}
+.workspace [role="alert"] {
+  overflow-wrap: anywhere;
+  scroll-margin-top: 20px;
+}
+.workspace progress {
+  width: 100%;
+  height: 9px;
+  accent-color: var(--color-primary);
+}
+.workspace .recharts-wrapper:focus-visible {
+  outline-offset: 0;
+}
+.workspace .recharts-cartesian-axis-tick text {
+  fill: #b7bdc8;
+}
+.workspace .recharts-tooltip-wrapper {
+  max-width: 90%;
+}
+.workspace .recharts-default-tooltip {
+  border-radius: 10px;
+  font-size: 13px;
+}
+.voice-tools label {
+  max-width: 100%;
+}
+.voice-tools select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.twin .months,
+.twin .legend {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.twin .months button {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 650;
+  font-size: 13px;
+  background: var(--color-panel);
+}
+.twin .months button[aria-pressed="true"] {
+  background: var(--color-tint);
+  color: var(--color-primary);
+  border-color: #317966;
+}
+.twin .slide {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) 2fr;
+  align-items: end;
+  gap: 24px;
+}
+.twin input[type="range"] {
+  accent-color: var(--color-primary);
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  height: 44px;
+}
+.outlook {
+  background:
+    radial-gradient(ellipse at 96% 0%, #14312d, transparent 65%),
+    linear-gradient(160deg, #191b20, #121416);
+  border-color: #31433f;
+}
+.outlook h2 {
+  font: 500 clamp(30px, 4vw, 46px)/1.25 var(--serif);
+  letter-spacing: -0.04em;
+}
+.twin .legend {
+  gap: 18px;
+  font-weight: 650;
+}
+.legend span:first-child {
+  color: #b2bafd;
+}
+.legend span:last-child {
+  color: var(--color-primary);
+}
+.twin .projection {
+  height: 285px;
+  min-width: 0;
+}
+.twin .outlook .metrics {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 18px;
+}
+.twin table {
+  width: 100%;
+  table-layout: fixed;
+}
+.twin :is(th, td) {
+  text-align: right;
+  padding: 10px 3px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 550;
+}
+.twin th:first-child {
+  text-align: left;
+  color: var(--muted);
+}
+.twin td:last-child {
+  color: var(--color-primary);
+}
+.twin .months button:hover,
+nav button:hover {
+  border-color: #65847b;
+}
+@media (min-width: 1031px) {
+  aside {
+    overflow-y: auto;
+  }
+  nav {
+    margin-top: 34px;
+  }
+  nav button {
+    padding: 12px;
+  }
+}
+@media (min-width: 741px) and (max-width: 1030px) {
+  aside {
+    flex-wrap: wrap;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 2px;
+  }
+  nav button {
+    padding: 8px 6px;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    gap: 0;
+    justify-content: space-evenly;
+  }
+  nav button {
+    flex: 1 1 0;
+    letter-spacing: -0.02em;
+  }
+  nav .nav-short {
+    font-size: clamp(9px, 2.8vw, 11px);
+  }
+  .twin .slide {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .twin .months button {
+    font-size: 12px;
+    padding: 10px;
+  }
+  .twin table {
+    font-size: 12px;
+  }
+  .twin .projection {
+    height: 215px;
+  }
+  .workspace .surface {
+    min-width: 0;
+  }
+  .workspace label {
+    min-width: 0;
+  }
+  .twin .outlook .metrics {
+    font-size: 15px;
+  }
+  .workspace .spread > button {
+    min-height: 42px;
+  }
+}

@@ -29,14 +29,17 @@ import finance
 import leaks
 import purchase
 import speech
+import twin
 from db import (
     Account,
     Category,
     Conversation,
     Decision,
     Document,
+    Goal,
     Preferences,
     Profile,
+    SavingAction,
     Transaction,
     User,
     database,
@@ -420,7 +423,9 @@ class PurchaseRequest(purchase.Purchase):
 @app.post("/api/purchase")
 def simulate(body: PurchaseRequest, db: DB, user: Owner):
     try:
-        return purchase.simulate(finance.summary(*ledger(db, user), body.month), body)
+        return purchase.simulate(
+            finance.summary(*ledger(db, user), body.month), body, goals_for(db, user)
+        )
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
 
@@ -474,6 +479,15 @@ def stream(body: Question, db: DB, user: Owner):
         previous=finance.total_expenses(previous) if previous else None,
         leaks=opportunities(db, user, rows, categories, month),
     )
+    context["goals"] = goals_for(db, user)
+    context["plan"] = twin.plan(
+        context["summary"],
+        context["goals"],
+        context["leaks"],
+        actions_for(db, user, month),
+    )
+    for g in context["goals"]:
+        db.expunge(g)
     engine = db.get_bind()
     db.rollback()
 
@@ -517,3 +531,121 @@ def stream(body: Question, db: DB, user: Owner):
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store, no-transform"},
     )
+
+
+def goals_for(db, user):
+    return list(db.scalars(owned(Goal, user).order_by(Goal.id)))
+
+
+def actions_for(db, user, month):
+    return {
+        a.key: a
+        for a in db.scalars(
+            owned(SavingAction, user).where(SavingAction.month == month)
+        )
+    }
+
+
+def build_plan(db, user, month):
+    accounts, categories, rows = ledger(db, user)
+    summary = finance.summary(accounts, categories, rows, month)
+    return twin.plan(
+        summary,
+        goals_for(db, user),
+        opportunities(db, user, rows, categories, month),
+        actions_for(db, user, month),
+    )
+
+
+@app.get("/api/planner")
+def planner(month: Month, db: DB, user: Owner):
+    summary = finance.summary(*ledger(db, user), month)
+    goals = goals_for(db, user)
+    return dict(
+        goals=twin.project(summary, goals, twin.Projection())["goals"],
+        plan=build_plan(db, user, month),
+    )
+
+
+@app.post("/api/twin")
+def forecast(month: Month, body: twin.Projection, db: DB, user: Owner):
+    try:
+        return twin.compare(
+            finance.summary(*ledger(db, user), month), goals_for(db, user), body
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+def save_goal(db, user, body, month, key=None):
+    db.scalar(owned_lock(user))
+    item = find(db, user, Goal, key) if key else Goal(user_id=user.id)
+    others = sum(g.allocated for g in goals_for(db, user) if g.id != key)
+    balance = finance.summary(*ledger(db, user), month)["balance"]
+    if body.allocated + others > max(0, balance) and body.allocated > (
+        item.allocated or 0
+    ):
+        raise HTTPException(
+            422, "Goal allocations cannot exceed the selected closing balance."
+        )
+    for field, value in body.model_dump().items():
+        setattr(item, field, value)
+    db.add(item)
+    db.commit()
+    return {"id": item.id}
+
+
+def owned_lock(user):
+    return select(User).where(User.id == user.id).with_for_update()
+
+
+@app.post("/api/goals")
+def add_goal(body: twin.GoalInput, month: Month, db: DB, user: Owner):
+    return save_goal(db, user, body, month)
+
+
+@app.put("/api/goals/{key}")
+def edit_goal(key: int, body: twin.GoalInput, month: Month, db: DB, user: Owner):
+    return save_goal(db, user, body, month, key)
+
+
+@app.delete("/api/goals/{key}")
+def delete_goal(key: int, db: DB, user: Owner):
+    db.delete(find(db, user, Goal, key))
+    db.commit()
+    return {"ok": True}
+
+
+class ActionChoice(twin.Strict):
+    month: Month
+    state: Literal["Accepted", "Dismissed", "Completed", "Pending"]
+    confirmed: twin.Money = 0
+
+
+@app.put("/api/actions/{key}")
+def update_action(key: str, body: ActionChoice, db: DB, user: Owner):
+    db.scalar(owned_lock(user))
+    item = next(
+        (i for i in build_plan(db, user, body.month)["items"] if i["key"] == key), None
+    )
+    if not item:
+        raise HTTPException(404, "Action unavailable. Refresh your plan.")
+    record = actions_for(db, user, body.month).get(key)
+    if body.confirmed and (
+        body.state != "Completed"
+        or not record
+        or record.state != "Completed"
+        or key.endswith("-reserve")
+    ):
+        raise HTTPException(
+            422, "Complete the action before confirming actual savings."
+        )
+    if not record:
+        record = SavingAction(
+            user_id=user.id, key=key, month=body.month, title=item["title"]
+        )
+    record.state = body.state
+    record.confirmed = body.confirmed
+    db.add(record)
+    db.commit()
+    return {"ok": True}

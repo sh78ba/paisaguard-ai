@@ -4,6 +4,7 @@ import "./globals.css";
 import "./motion.css";
 import "./day2.css";
 import "./day3.css";
+import "./day4.css";
 export const metadata = { title: "PaisaGuard AI · Money overview" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

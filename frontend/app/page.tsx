@@ -26,6 +26,7 @@ import {
   Landmark,
   ArrowRight,
   Calculator,
+  ChartNoAxesCombined,
   CreditCard,
   Banknote,
   LayoutDashboard,
@@ -50,6 +51,7 @@ import { api, money, SessionExpired } from "@/lib/api";
 import Documents from "./documents";
 import { Leaks, LeakSummary, type Report } from "./leaks";
 import { Files, ScanSearch } from "lucide-react";
+import Twin from "./twin";
 import Assistant from "./assistant";
 import { Simulator } from "./purchase";
 type Option = { name: string; id: number };
@@ -116,6 +118,7 @@ const pages = [
   "Documents",
   "Money leaks",
   "Should I buy?",
+  "Financial twin",
 ];
 const icons = [
   LayoutDashboard,
@@ -124,6 +127,7 @@ const icons = [
   Files,
   ScanSearch,
   Calculator,
+  ChartNoAxesCombined,
 ];
 function Brand() {
   return (
@@ -438,6 +442,12 @@ export default function Home() {
       reveal(false);
     }, path);
   }
+  useEffect(() => {
+    if (error)
+      document
+        .querySelector('[role="alert"]')
+        ?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   const alert = error && (
     <p role="alert" className="text-red-200 bg-red-950 p-3 rounded-xl">
       {error}
@@ -661,6 +671,7 @@ export default function Home() {
             return (
               <button
                 key={name}
+                aria-label={name}
                 disabled={busy}
                 aria-current={page === i ? "page" : undefined}
                 className={page === i ? "active" : ""}
@@ -669,7 +680,17 @@ export default function Home() {
                 <Icon size={18} />
                 <span className="nav-long">{name}</span>
                 <span className="nav-short">
-                  {["Home", "Activity", "Ask AI", "Docs", "Leaks", "Buy"][i]}
+                  {
+                    [
+                      "Home",
+                      "Activity",
+                      "Ask AI",
+                      "Docs",
+                      "Leaks",
+                      "Buy",
+                      "Twin",
+                    ][i]
+                  }
                 </span>
               </button>
             );
@@ -691,7 +712,7 @@ export default function Home() {
           </button>
         </div>
       </aside>
-      <main className="workspace">
+      <main className="workspace" aria-busy={busy}>
         <header className="flex flex-wrap gap-4 items-center justify-between">
           <div className="flex gap-3 items-center">
             <h1 key={page} tabIndex={-1} ref={heading}>
@@ -734,7 +755,9 @@ export default function Home() {
             open={() => navigate(4)}
           />
         )}
-        {page === 5 ? (
+        {page === 6 ? (
+          <Twin key={s.month} summary={s} busy={busy} run={run} />
+        ) : page === 5 ? (
           <Simulator key={s.month} month={s.month} run={run} busy={busy} />
         ) : page === 3 ? (
           <Documents

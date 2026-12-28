@@ -71,3 +71,19 @@ The agent can invoke get_financial_summary, get_transactions, get_spending_by_ca
 - Chromium used a synthesized question through a simulated microphone. The final production build run transcribed “Can I afford a 25000 rupee phone next month?” and sent it without edits. The November demo returned ₹12,500 cash left against a ₹29,000 buffer. The earliest projected cash date was 1 March 2027. Default financing gave ₹2,221.22 regular instalments and ₹1,654.65 interest. The standalone zero-rate case showed ₹2,083.33 regular instalments.
 - Earlier testing exposed a duplicate simulation. Already executed tools are now removed from the choices and duplicate execution is blocked. A later local proxy connection reset interrupted one transcription. Added an explicit clip retry and ran the final check with a 65-second API keep-alive. Recording, upload, saved history with a single comparison and the savings question passed. No horizontal page overflow on assistant results or simulator at 320, 390, 768, 1024 and 1440 px. Physical microphones and non-English recordings remain untested live.
 - No full digital twin or advanced savings goals. Day 4 awaits a separate prompt.
+
+# Day 4 — 28 December 2026
+
+The Day 3 baseline passed 34 tests, frontend lint and production build. The financial twin, goal manager and savings actions now share the authenticated ledger. [Architecture, assumptions and demo](README.md#financial-twin-and-savings-planner) are in README.
+
+## Agent and integration verification
+
+Reviewed the [developer guidance](https://docs.sarvam.ai/api/developer-tools/build-with-ai.md) and [V2 chat contract](https://docs.sarvam.ai/api/token-factory/chat-completions). The existing server-side sarvam-105b integration in backend/agent.py now exposes 13 financial tools with the original five-execution limit. New tools call deterministic Python in backend/twin.py.
+
+- Live simulate_financial_scenario returned ₹12,000 lower savings over six months of ₹2,000 higher rent. The unemployment case first reached negative closing cash in January 2027. An early rent test failed validation and another also requested a purchase. Planner results now restrict the next choice to explanation. The rerun produced a single relevant result for each planning question.
+- Live calculate_goal_completion returned ₹16,666.67 required per month and a ₹4,166.67 monthly gap for ₹1 lakh in six months on a fresh demo. Live generate_savings_plan returned a potential ₹500 from one average delivery order before replacement costs. Live get_savings_goals correctly reported the new demo had no goals. A purchase question without a price requested clarification.
+- Chromium checked all seven pages at widths 320, 390, 768, 1024 and 1440 with no horizontal page overflow observed. Verified rent and unemployment results, goal creation and editing, action acceptance, completion, explicit confirmation, dismissal and projected timelines. The assistant rendered a live job-loss comparison. A synthetic PDF reached review with 19 rows through Document AI. An uploaded synthetic English WAV went through Saaras v4 and returned a phone purchase comparison using 105B. No physical microphone test today.
+
+## Checks
+
+Local PostgreSQL upgraded to d4_planning and Alembic reported no pending changes. The full suite passed 54 tests with the existing Starlette TestClient deprecation warning. Ruff lint and formatting, ESLint, Prettier and the Next production build passed. Forecasts are illustrative, confirmed amounts are self-reported and no scenario changes actual ledger balances. No commit, push, publication or submission. Day 5 awaits a separate prompt.

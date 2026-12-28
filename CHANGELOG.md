@@ -1,5 +1,13 @@
 # Changelog
 
+## Day 4 — 2026-12-28
+
+- Added baseline and scenario forecasts, editable income, ten changes, comparison charts, coverage and goal timelines.
+- Added seven goal types with owner-scoped management, priority allocation and required monthly contribution estimates. Purchase checks now respect earmarked funds.
+- Added evidence-based actions with separate completion and user-confirmed savings. Apply Alembic revision `d4_planning`.
+- Added four Sarvam 105B tools, assistant result cards and a missing-price clarification. Improved responsive navigation, chart labels, language options and keyboard focus.
+- Added projection, allocation, agent and API regressions. Updated the architecture and formulas in README.
+
 ## Day 3 — 2026-12-27
 
 - Added microphone and file transcription with Saaras v4, language selection, an editable transcript and clip retry.

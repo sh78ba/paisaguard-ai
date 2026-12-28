@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { api, money, SessionExpired } from "@/lib/api";
 import { wav } from "@/lib/voice";
+import { PlannerCard } from "./twin";
 import { Comparison, type Analysis } from "./purchase";
 
 type Result = { tool: string; data: unknown };
@@ -21,6 +22,9 @@ type Props = {
 };
 const prompts = [
   "Can I afford a ₹25,000 phone next month?",
+  "What if I lose my job for three months?",
+  "How can I save ₹1 lakh in six months?",
+  "How much can I save by reducing food delivery?",
   "How much did I save?",
   "Compare monthly spending",
   "Find money leaks",
@@ -28,6 +32,20 @@ const prompts = [
   "Calculate EMI on ₹50,000 for 12 months at 10%",
 ];
 function Card({ result: { tool, data } }: { result: Result }) {
+  if (
+    [
+      "simulate_financial_scenario",
+      "get_savings_goals",
+      "calculate_goal_completion",
+      "generate_savings_plan",
+    ].includes(tool)
+  )
+    return <PlannerCard tool={tool} data={data} />;
+  if (
+    tool === "simulate_purchase" &&
+    (data as { needs_price?: boolean }).needs_price
+  )
+    return null;
   if (tool === "simulate_purchase")
     return <Comparison data={data as Analysis} />;
   return (
@@ -279,7 +297,17 @@ export default function Assistant({ month, busy, run }: Props) {
               disabled={busy || recording}
             >
               {["Auto", "English", "Hindi", "Hinglish", "Assamese"].map((l) => (
-                <option key={l}>{l}</option>
+                <option key={l} value={l}>
+                  {
+                    {
+                      Auto: "Auto-detect",
+                      English: "English",
+                      Hindi: "Hindi · हिन्दी",
+                      Hinglish: "Hinglish · Hindi + English",
+                      Assamese: "Assamese · অসমীয়া",
+                    }[l]
+                  }
+                </option>
               ))}
             </select>
           </label>

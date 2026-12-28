@@ -69,7 +69,7 @@ def shift(month, offset):
     return date(year, m + 1, 1).isoformat()
 
 
-def simulate(summary, p):
+def simulate(summary, p, goals=()):
     month = summary["month"]
     start = shift(month, 1)
     if not start or p.date_requested.isoformat() < start:
@@ -85,6 +85,10 @@ def simulate(summary, p):
     target = income // 10 if p.target is None else p.target
     reserve = essential + existing if p.reserve is None else p.reserve
     # Reserve upcoming subscriptions until payday. Do not deduct them again from monthly cash flow.
+    reserve = max(
+        reserve, sum(g.allocated for g in goals if g.kind == "Emergency fund")
+    ) + sum(g.allocated for g in goals if g.kind != "Emergency fund")
+    target = max(target, sum(min(g.monthly, g.target - g.allocated) for g in goals))
     floor = reserve + upcoming
     free = summary["surplus"] - target
     known = income > 0 and any(x > 0 for x in spend.values())
@@ -151,6 +155,10 @@ def simulate(summary, p):
         + " Waiting starts at ledger close and uses only surplus above that target.",
         f"EMI comparison uses {p.months} months at {p.rate}% nominal annual interest on a reducing balance. No fees. The highest instalment is used for affordability. Priority does not override the budget.",
     ]
+    if goals:
+        assumptions.append(
+            "The reserve protects other goal allocations and the greater of emergency savings or the selected buffer. The monthly target covers at least the scheduled goal contributions."
+        )
     return dict(
         product=p.product,
         price=p.price,

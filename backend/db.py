@@ -170,3 +170,23 @@ class Conversation(Owned, Base):
     answer: Mapped[str]
     results: Mapped[list] = mapped_column(JSON)
     created: Mapped[datetime]
+
+
+class Goal(Owned, Base):
+    __tablename__ = "goals"
+    kind: Mapped[str]
+    target: Mapped[int] = mapped_column(BigInteger)
+    allocated: Mapped[int] = mapped_column(BigInteger)
+    monthly: Mapped[int] = mapped_column(BigInteger)
+    deadline: Mapped[date]
+    priority: Mapped[int]
+
+
+class SavingAction(Owned, Base):
+    __tablename__ = "saving_actions"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+    month: Mapped[str]
+    title: Mapped[str]
+    key: Mapped[str]
+    state: Mapped[str]
+    confirmed: Mapped[int] = mapped_column(BigInteger, default=0)

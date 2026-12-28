@@ -40,9 +40,31 @@ Open [localhost:3000](http://localhost:3000). Next proxies /api to the backend. 
 3. Open AI assistant and ask “How much did I save?” With a valid key, expect ₹12,500.00 on an unchanged demo. Without a key the agent emits an SSE error with status 503 and setup guidance. Only send synthetic questions.
 4. Sign out and create an account with an email and at least ten password characters. The new ledger should be empty.
 
+## Financial twin and savings planner
+
+Existing installations need `alembic upgrade head` from the activated backend environment before restarting. Revision `d4_planning` adds goals and savings actions. No new packages or API keys are needed. The twin works locally without AI.
+
+1. Choose **Explore demo → Financial twin** (Twin on small screens). Start in November 2026. Compare a ₹2,000 rent increase over six months. The baseline closes at ₹1,12,500 and the scenario at ₹1,00,500. Select a chart month or use its keyboard-accessible month button to inspect both sets of figures.
+2. Try three months of unemployment over a three-month projection. The closing balance reaches −₹60,000. Use **Reset** to clear the scenario. Enable monthly income editing to model irregular income in both paths.
+3. Under **Goals**, save a Phone target of ₹25,000 with ₹5,000 allocated, ₹10,000 monthly and a 31 January 2027 deadline. Baseline completion is January 2027 on a fresh demo. Run a new forecast to see how the scenario shifts the timeline.
+4. Under **Action plan**, accept and complete an idea. Confirmed savings stay at zero until you record an amount. Enter only savings you actually observed. Reconfirming replaces the previous figure. To reopen a confirmed action, first reset its amount to zero.
+5. Ask the assistant “How can I save ₹1 lakh in six months?” or “What happens if I lose my job for three months?” Use a fresh demo to compare with the examples above. Include a price when asking about purchases.
+
+### Architecture and formulas
+
+The Next.js twin screen calls authenticated FastAPI routes. `POST /api/twin?month=YYYY-MM` returns both paths from the same ledger snapshot. `GET /api/planner?month=YYYY-MM` returns goals and the action plan. Goal writes use `/api/goals` and `/api/goals/{id}`. Decisions use `PUT /api/actions/{key}`. PostgreSQL stores goals by owner and action records by owner and evidence key. Forecasts are read-only. Saved conversation cards retain their original snapshot.
+
+- `backend/twin.py` uses integer paise, Decimal ratios and calendar month-ends. Baseline starts with the selected closing balance and repeats reported income and net expenses, including any unusual entries. Optional income overrides replace individual months in both paths. The engine compares one change at a time over 1, 3, 6 or 12 months.
+- Salary changes adjust total income with a zero floor. Unemployment removes all income for the specified months. A rent increase, food reduction or subscription cancellation repeats each month. Reductions cannot exceed the category total. A purchase or shock occurs in month one. A new EMI adds the specified payment only during its term. Existing EMI repeats throughout. No interest on reserves, inflation, income growth or debt expiry is inferred.
+- Monthly net equals income less expenses. Closing cash equals previous cash plus net. Deficit equals the positive part of negative net. Cumulative savings equal closing cash less opening cash. Scenario differences use modified less baseline. Negative balances remain visible.
+- Goals are earmarks within cash and apply across month selections. Available cash equals closing cash less goal allocations and other reserved funds. Monthly contributions use positive net after covering negative cash. Lower priority numbers go first, then earlier deadlines and creation order. Contributions stop at the target. A modified total monthly target caps contributions and reserves any unused funded portion. It never increases net savings. If balances fall short, other reserves are released first, then emergency allocations and lower priority goals.
+- Coverage equals nonnegative spendable cash plus available emergency allocations divided by monthly rent, food, transport and EMI. No ratio is shown if these expenses are zero. Goal progress equals allocated divided by target. Required monthly savings round remaining paise up over remaining month-ends through the deadline. A missing date means funding cannot be projected within 360 months. After the visible window, income reverts to the selected month before continuing persistent changes. A hypothetical new goal receives surplus after existing goals.
+- Purchase comparisons protect non-emergency earmarks and the greater of the emergency allocation or selected emergency buffer. Planned contributions set a floor for the purchase savings target. The planner never transfers funds, repays a loan or writes a ledger transaction.
+- Action estimates reuse the Money leaks engine. Pending and accepted actions contribute to potential savings. Completed and dismissed actions do not. Confirmed amounts are self-reported and never credited to the ledger or projected automatically. The emergency allocation suggestion has zero new savings value.
+
 ## Voice assistant and purchase comparisons
 
-On an existing installation run `alembic upgrade head` in the activated backend environment, then restart both services. Revision `d3_conversations` adds per-user history. The standalone simulator works without a Sarvam key.
+On an existing installation run `alembic upgrade head` in the activated backend environment, then restart both services. The earlier revision `d3_conversations` adds per-user history. The standalone simulator works without a Sarvam key.
 
 1. Open **Explore demo → AI assistant** and select November 2026. Choose **Auto** or a language. On localhost or HTTPS, grant microphone permission and press **Record**. Ask “Can I afford a ₹25,000 phone next month?” and stop. Alternatively use **Upload audio** with a browser-decodable clip up to 12 MiB and 30 seconds.
 2. Check the editable transcript, especially the price. Use digits for amounts, annual rates and terms. Select **Send** to run the assistant. Watch the tool status and compare cash, waiting and EMI. Reopen the assistant for saved results. A failed transcription can be retried from browser memory. No automatic resubmission.
