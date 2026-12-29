@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LineChart,
   Line,
@@ -347,7 +347,7 @@ function Results({ report: r }: { report: Comparison }) {
   );
 }
 
-function Forecast({ summary: s, busy, run }: Props) {
+function Forecast({ summary: s, busy }: Props) {
   const [scenario, select] = useState<Scenario>("rent"),
     [period, horizon] = useState(6),
     [amount, setAmount] = useState("2000"),
@@ -355,9 +355,55 @@ function Forecast({ summary: s, busy, run }: Props) {
     [report, show] = useState<Comparison>(),
     [custom, toggle] = useState(false),
     [revision, reset] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
+  const [live, refresh] = useState(0);
+  const [status, info] = useState("Waiting for inputs");
+  const [request, compare] = useState(0);
+  const focus = useRef(false);
   useEffect(() => {
-    if (report) document.querySelector<HTMLElement>(".outlook")?.focus();
-  }, [report]);
+    let current = true;
+    const timer = setTimeout(
+      async () => {
+        if (!form.current?.checkValidity()) {
+          info("Check your inputs to refresh.");
+          show(undefined);
+          return;
+        }
+        const incomes = new FormData(form.current)
+          .getAll("income")
+          .map((v) => paise(String(v)));
+        info("Updating forecast…");
+        try {
+          const next = await api("twin?month=" + s.month, "POST", {
+            scenario,
+            period,
+            duration,
+            amount: scenario === "unemployment" ? 0 : paise(amount),
+            incomes,
+          });
+          if (!current) return;
+          show(next);
+          info("Live estimate");
+          if (focus.current)
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLElement>(".outlook")?.focus(),
+            );
+        } catch (e) {
+          if (current) {
+            show(undefined);
+            info(e instanceof Error ? e.message : "Forecast unavailable.");
+          }
+        } finally {
+          if (current) focus.current = false;
+        }
+      },
+      focus.current ? 0 : 350,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [s.month, scenario, period, duration, amount, live, request, revision]);
   const ceiling =
     scenario === "food"
       ? s.spending["Food & delivery"]
@@ -389,21 +435,16 @@ function Forecast({ summary: s, busy, run }: Props) {
       <form
         key={revision}
         className="surface day"
-        onChange={() => show(undefined)}
+        ref={form}
+        onChange={() => {
+          focus.current = false;
+          refresh((x) => x + 1);
+          info("Updating forecast…");
+        }}
         onSubmit={(e) => {
           e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          run(async () =>
-            show(
-              await api("twin?month=" + s.month, "POST", {
-                scenario,
-                period,
-                duration,
-                amount: scenario === "unemployment" ? 0 : paise(amount),
-                incomes: f.getAll("income").map((v) => paise(String(v))),
-              }),
-            ),
-          );
+          focus.current = true;
+          compare((x) => x + 1);
         }}
       >
         <div className="spread">
@@ -547,7 +588,13 @@ function Forecast({ summary: s, busy, run }: Props) {
           </div>
         </fieldset>
       </form>
-      {report && <Results report={report} />}
+      <small role="status">{status}</small>
+      {report && (
+        <Results
+          key={report.scenario + report.modified.rows.length}
+          report={report}
+        />
+      )}
     </div>
   );
 }

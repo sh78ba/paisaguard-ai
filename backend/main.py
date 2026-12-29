@@ -30,8 +30,11 @@ import assistant
 import documents
 import extraction
 import finance
+import insights
 import leaks
+import playback
 import purchase
+import reconcile
 import speech
 import twin
 from db import (
@@ -229,10 +232,13 @@ def dashboard(db: DB, user: Owner, month: Month | None = None):
     def options(items):
         return [dict(id=i.id, name=i.name) for i in items]
 
+    report = opportunities(db, user, rows, categories, selected)
+    summary = finance.summary(accounts, categories, rows, selected)
     return dict(
+        health=insights.health(summary, goals_for(db, user), report),
         demo=user.demo,
-        leaks=opportunities(db, user, rows, categories, selected),
-        summary=finance.summary(accounts, categories, rows, selected),
+        leaks=report,
+        summary=summary,
         trends=finance.trends(rows, months),
         accounts=options(accounts),
         categories=options(categories),
@@ -263,15 +269,20 @@ def find(db, user, model, key):
     return item
 
 
-def apply_entry(db, user, item, body):
-    find(db, user, Account, body.account_id)
-    find(db, user, Category, body.category_id)
+def validate_destination(body):
     internal = body.kind in ("transfer", "repayment")
     if (
         internal != (body.destination_id is not None)
         or body.destination_id == body.account_id
     ):
         raise HTTPException(422, "Check destination account.")
+    return internal
+
+
+def apply_entry(db, user, item, body):
+    find(db, user, Account, body.account_id)
+    find(db, user, Category, body.category_id)
+    internal = validate_destination(body)
     if internal:
         find(db, user, Account, body.destination_id)
     for key, value in body.model_dump().items():
@@ -402,6 +413,9 @@ def remove_document(key: int, db: DB, user: Owner):
 
 
 class ConfirmRow(Entry):
+    match_id: Annotated[int, Field(strict=True, gt=0)] | Literal["separate"] | None = (
+        None
+    )
     index: int = Field(ge=0, strict=True)
     reference: str = Field(max_length=120)
     currency: Literal["INR"]
@@ -415,6 +429,7 @@ class ImportBody(BaseModel):
 
 @app.post("/api/documents/{key}/confirm")
 def confirm(key: int, body: ImportBody, db: DB, user: Owner):
+    db.scalar(owned_lock(user))
     doc = db.scalar(owned(Document, user).where(Document.id == key).with_for_update())
     if not doc:
         raise HTTPException(404, "Document unavailable.")
@@ -424,6 +439,18 @@ def confirm(key: int, body: ImportBody, db: DB, user: Owner):
         raise HTTPException(409, "Document is not ready.")
     seen = set()
     imported = []
+    matches = {}
+    used = set()
+    drafts = list(doc.drafts)
+    existing = list(
+        db.scalars(
+            owned(Transaction, user)
+            .where(Transaction.amount.in_({r.amount for r in body.rows}))
+            .with_for_update()
+        )
+    )
+    accounts = {a.id: a.name for a in db.scalars(owned(Account, user))}
+    categories = set(db.scalars(select(Category.id).where(Category.user_id == user.id)))
     for row in body.rows:
         if row.index >= len(doc.drafts) or row.index in seen:
             raise HTTPException(422, "Invalid source row.")
@@ -432,6 +459,38 @@ def confirm(key: int, body: ImportBody, db: DB, user: Owner):
             row.direction == "debit"
         ) != (row.kind == "expense"):
             raise HTTPException(422, "Check credit or debit and transaction type.")
+        if (
+            row.category_id not in categories
+            or row.account_id not in accounts
+            or (row.destination_id is not None and row.destination_id not in accounts)
+        ):
+            raise HTTPException(404, "Record unavailable.")
+        validate_destination(row)
+        options = [
+            dict(
+                id=t.id,
+                date=t.date.isoformat(),
+                merchant=t.merchant,
+                account=accounts[t.account_id],
+                reference=t.reference,
+                reason=why,
+            )
+            for t in existing
+            if (why := reconcile.reason(row, t))
+        ]
+        if options and row.match_id is None:
+            matches[row.index] = options
+            continue
+        if isinstance(row.match_id, int):
+            if row.match_id in used or not any(
+                o["id"] == row.match_id for o in options
+            ):
+                raise HTTPException(
+                    409, "Match changed or already linked. Review the file again."
+                )
+            used.add(row.match_id)
+            drafts[row.index] = {**drafts[row.index], "linked_id": row.match_id}
+            continue
         item = Transaction(
             user_id=user.id,
             document_id=key,
@@ -446,6 +505,10 @@ def confirm(key: int, body: ImportBody, db: DB, user: Owner):
             documents.remember(db, user.id, row.merchant, row.category_id)
         db.flush()
         imported.append(item.id)
+    if matches:
+        db.rollback()
+        raise HTTPException(409, {"matches": matches})
+    doc.drafts = drafts
     doc.state = "Completed"
     doc.imported = imported
     db.commit()
@@ -564,17 +627,19 @@ def stream(body: Question, db: DB, user: Owner):
                     answer += value
                 yield frame(event, value)
             with Session(engine) as write:
-                write.add(
-                    Conversation(
-                        user_id=uid,
-                        month=month,
-                        question=body.question,
-                        answer=answer.strip(),
-                        results=results,
-                        created=now(),
-                    )
+                turn = Conversation(
+                    user_id=uid,
+                    month=month,
+                    question=body.question,
+                    answer=answer.strip(),
+                    results=results,
+                    created=now(),
                 )
+                write.add(turn)
+                write.flush()
+                turn_id = turn.id
                 write.commit()
+            yield frame("saved", turn_id)
             yield frame("done", True)
         except HTTPException as e:
             yield frame("error", dict(message=e.detail, status=e.status_code))
@@ -711,3 +776,18 @@ def update_action(key: str, body: ActionChoice, db: DB, user: Owner):
     db.add(record)
     db.commit()
     return {"ok": True}
+
+
+@app.post("/api/playback")
+def speak(key: int, language: playback.Language, db: DB, user: Owner):
+    turn = find(db, user, Conversation, key)
+    db.expunge(turn)
+    db.rollback()
+    return Response(playback.audio(turn, language), media_type="audio/wav")
+
+
+@app.post("/api/prioritize")
+def rank(month: Month, db: DB, user: Owner):
+    health = dashboard(db, user, month)["health"]
+    db.rollback()
+    return {"index": insights.prioritize(health["ideas"]), "ideas": health["ideas"]}

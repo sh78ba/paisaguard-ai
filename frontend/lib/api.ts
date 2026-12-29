@@ -5,6 +5,19 @@ export const money = (value: number) =>
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(value / 100);
+export type Match = {
+  id: number;
+  date: string;
+  merchant: string;
+  account: string;
+  reference: string | null;
+  reason: string;
+};
+export class MatchReview extends Error {
+  constructor(public matches: Record<number, Match[]>) {
+    super("Review possible matches before importing.");
+  }
+}
 export class SessionExpired extends Error {}
 
 export async function api(path: string, method = "GET", body?: unknown) {
@@ -26,6 +39,8 @@ export async function api(path: string, method = "GET", body?: unknown) {
   const result = await r.json().catch(() => null);
   if (!r.ok || !result) {
     const detail = result?.detail;
+    if (r.status === 409 && detail?.matches)
+      throw new MatchReview(detail.matches);
     const field = Array.isArray(detail) ? detail[0]?.loc?.at(-1) : null;
     throw new Error(
       typeof detail === "string"

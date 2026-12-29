@@ -18,6 +18,7 @@ flowchart LR
   API -->|Owner-scoped SQLAlchemy| DB[(PostgreSQL)]
   API -->|Consented uploads| Extract[Sarvam Document AI]
   API -->|Short audio| STT[Saaras v4]
+  API -->|Requested spoken reply| TTS[Bulbul v4 Flash]
   API --> Agent[Bounded tool runner]
   Agent <-->|Tool selection and verified facts| LLM[Sarvam 105B]
   Agent --> Calc[Python financial calculations]
@@ -25,6 +26,14 @@ flowchart LR
 ```
 
 The frontend uses TypeScript, Tailwind CSS and shadcn/ui components. Alembic manages database changes. The backend uses the official Sarvam SDK for [105B chat and tool calls](https://docs.sarvam.ai/api/token-factory/chat-completions), [Document AI Extract](https://docs.sarvam.ai/doc-ai/extract/overview) and [Saaras transcription](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe). Docker builds are available for both services.
+
+## Dashboard, forecasts and reconciliation
+
+- Open **Explore demo** and expand **How it’s scored**. November scores 71 out of 100. Saving earns up to 40 points at a 20% savings rate. The cash buffer earns up to 35 at three months of rent, food, transport and EMI after deducting non-emergency goal allocations. Loan payments earn 25 at zero EMI and decline linearly to zero at half of income. Python rounds each component down and caps it within its range. Missing income or essential spending leaves the score blank. These illustrative thresholds are independent of credit reporting.
+- When multiple ideas exist, the visible dashboard requests `POST /api/prioritize?month=2026-11`. Sarvam 105B receives broad topics and selects an index. Python supplies the amounts and the default order if ranking fails. This can use API credits.
+- In **Financial twin**, move the rent slider to ₹3,000. After 350 ms the six-month demo forecast updates to ₹94,500. Compare moves focus to the chart. Estimates depend on the assumptions.
+- In **AI assistant**, ask a question and choose **Listen** on a saved reply. `POST /api/playback?key=<turn id>&language=English` sends the answer to [Bulbul](https://docs.sarvam.ai/api-reference/text-to-speech/convert). Selecting Hindi sends a shorter Hindi summary of the tool results. The service receives financial figures. Generated WAV files are held in browser memory. Assamese remains available for speech input only.
+- Review a bank statement, then a card statement with an overlapping payment. When confirming, the server checks the existing ledger for the same amount and transaction type within three days. It considers matching references, card destinations, transfer accounts or merchant and date/account overlap. Choose **Link** to reuse the existing entry or **Keep as a separate entry** for distinct payments. Reconfirm to finish. No rows are written while a match is unresolved. This checks against prior entries and does not reconcile statement totals or detect repeated rows within a single new file. Link decisions live in document drafts. No new migration is required.
 
 ## Local setup
 
@@ -96,7 +105,7 @@ On an existing installation run `alembic upgrade head` in the activated backend 
 
 The browser stops recording at 29 seconds and converts audio to mono 16 kHz PCM WAV. The server accepts at most 30 seconds. The speech service receives the audio. PaisaGuard does not store audio in its database. English, Hindi and Assamese use en-IN, hi-IN and as-IN. Hinglish uses hi-IN with codemix. Auto uses unknown. The interface and verified explanations are in English.
 
-The server reads the owner from the session. POST /api/agent streams tool_started, tool_completed, result, delta, error and done events. Each question allows up to five distinct read-only financial tools. Sarvam receives the question, selected month and concise verified facts, with no raw ledger rows attached. It selects tools and orders explanatory facts. Python renders every financial statement and number. The original /api/chat endpoint remains available. GET /api/history?month=2026-11 returns up to 50 recent successful turns for that month. Stored results are snapshots. Each question is evaluated independently.
+The server reads the owner from the session. POST /api/agent streams tool_started, tool_completed, result, delta, saved, error and done events. Each question allows up to five distinct read-only financial tools. Sarvam receives the question, selected month and concise verified facts, with no raw ledger rows attached. It selects tools and orders explanatory facts. Python renders every financial statement and number. The original /api/chat endpoint remains available. GET /api/history?month=2026-11 returns up to 50 recent successful turns for that month. Stored results are snapshots. Each question is evaluated independently.
 
 ### Simulator assumptions
 

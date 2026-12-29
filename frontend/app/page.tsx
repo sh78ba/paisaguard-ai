@@ -51,6 +51,7 @@ import { api, money, SessionExpired } from "@/lib/api";
 import Documents from "./documents";
 import { Leaks, LeakSummary, type Report } from "./leaks";
 import { Files, ScanSearch } from "lucide-react";
+import { Insights, type Health } from "./insights";
 import Twin from "./twin";
 import Assistant from "./assistant";
 import { Simulator } from "./purchase";
@@ -69,6 +70,7 @@ type Row = {
   kind: string;
 };
 type Data = {
+  health: Health;
   leaks: Report;
   demo: boolean;
   accounts: Option[];
@@ -627,6 +629,7 @@ export default function Home() {
   }
   function navigate(next: number) {
     search("");
+    if (next === 0 && page === 6) run(() => load(s.month));
     go(next);
     warn("");
     window.scrollTo(0, 0);
@@ -747,6 +750,15 @@ export default function Home() {
           </div>
         </header>
         {!modal && alert}
+        {page === 0 && (
+          <Insights
+            key={s.month + JSON.stringify(data.health.ideas)}
+            month={s.month}
+            health={data.health}
+            open={navigate}
+            hidden={hidden}
+          />
+        )}
         {page === 0 && <Overview data={data} hidden={hidden} hide={hide} />}
         {page === 0 && (
           <LeakSummary

@@ -1,5 +1,11 @@
 # Changelog
 
+## After Day 5
+
+- Added an explainable dashboard score, ranked next steps, live twin forecasts and English or Hindi playback.
+- Added review of possible ledger matches across bank and card imports, with explicit link and keep-separate decisions.
+- Added eight regression cases covering scoring, ranking, playback, reconciliation and ownership.
+
 ## Day 5 — 2026-12-29
 
 - Required per-file consent, added local extraction deletion and preserved verified ledger entries.

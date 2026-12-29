@@ -42,6 +42,7 @@ def serialize(doc, detail=False):
         error=doc.error,
         started=doc.started.isoformat() + "Z",
         count=len(doc.drafts or []),
+        linked=sum("linked_id" in r for r in (doc.drafts or [])),
         imported=doc.imported or [],
     )
     if detail:
@@ -176,7 +177,7 @@ def remember(db, uid, name, category_id):
     db.add(item)
 
 
-async def categorize(engine, uid, rows):
+async def categorize(engine, uid, rows, kind=None):
     with Session(engine) as db:
         rules = {
             r.merchant: r.category_id
@@ -191,6 +192,14 @@ async def categorize(engine, uid, rows):
         name = row["merchant"]
         mapped = rules.get(merchants.normalized(name))
         label = merchants.category(name)
+        if (
+            kind == "Credit card statement"
+            and row["direction"] == "credit"
+            and row["kind"] == "income"
+            and merchants.normalized(name).startswith("payment received")
+        ):
+            label = "Internal"
+            row["kind"] = "repayment"
         row["category_id"] = mapped or categories.get(label)
         row["basis"] = (
             "Your rule" if mapped else "Merchant rule" if label else "Check category"
@@ -229,7 +238,7 @@ def process(engine, uid, key, attempt, kind, suffix, data):
     async def work():
         async with asyncio.timeout(TIMEOUT):
             job, result = await extraction.extract(data, suffix, kind, attempt)
-            drafts = await categorize(engine, uid, parse(result))
+            drafts = await categorize(engine, uid, parse(result), kind)
             return dict(
                 state="Needs Review", provider_id=job, result=result, drafts=drafts
             )

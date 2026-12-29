@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { CloudUpload, Download, FileText, LoaderCircle } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, MatchReview, type Match } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
 type Option = { id: number; name: string };
@@ -12,6 +12,7 @@ type Job = {
   error: string | null;
   count: number;
   imported: number[];
+  linked: number;
 };
 type Draft = {
   index: number;
@@ -96,6 +97,8 @@ export default function Documents({
   const [file, setFile] = useState<File | null>(null);
   const [message, say] = useState("");
   const [drag, setDrag] = useState(false);
+  const [matches, flag] = useState<Record<number, Match[]>>({});
+  const [choices, choose] = useState<Record<number, number | "separate">>({});
   const [final, confirm] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const processing = jobs.some(active);
@@ -152,6 +155,8 @@ export default function Documents({
           destination_id: accounts[r.kind === "repayment" ? 1 : 2].id,
         })),
       );
+      flag({});
+      choose({});
       setDoc(job);
       confirm(false);
       window.scrollTo(0, 0);
@@ -161,9 +166,22 @@ export default function Documents({
   function submit() {
     if (!doc || !final || !selected.length || !selected.every(valid)) return;
     run(async () => {
-      await api("documents/" + doc.id + "/confirm", "POST", {
-        rows: selected.map(payload),
-      });
+      try {
+        await api("documents/" + doc.id + "/confirm", "POST", {
+          rows: selected.map((r) => ({
+            ...payload(r),
+            match_id: choices[r.index],
+          })),
+        });
+      } catch (e) {
+        if (!(e instanceof MatchReview)) throw e;
+        flag(e.matches);
+        confirm(false);
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>(".pair")?.focus(),
+        );
+        return;
+      }
       setDoc(null);
       setRows([]);
       say("Import completed.");
@@ -208,6 +226,8 @@ export default function Documents({
           {rows.map((r, i) => {
             function update(change: Partial<Row>) {
               confirm(false);
+              flag({});
+              choose({});
               setRows(
                 rows.map((row, n) =>
                   n === i ? { ...r, verified: false, ...change } : row,
@@ -363,18 +383,75 @@ export default function Documents({
             );
           })}
         </div>
+        {Object.keys(matches).length > 0 && (
+          <section className="pair day" tabIndex={-1}>
+            <h2>Reconcile possible matches</h2>
+            <p>
+              No entries have been imported. Link an existing ledger entry to
+              avoid counting it twice, or keep separate payments. Compare
+              references with the source.
+            </p>
+            {selected
+              .filter((r) => matches[r.index])
+              .map((r) => (
+                <fieldset key={r.index} disabled={busy}>
+                  <legend>
+                    #{r.index + 1} · {r.merchant} · ₹{r.amount} · {r.date} ·{" "}
+                    {r.reference}
+                  </legend>
+                  {matches[r.index].map((m) => (
+                    <label key={m.id}>
+                      <input
+                        type="radio"
+                        name={"match" + r.index}
+                        checked={choices[r.index] === m.id}
+                        disabled={
+                          choices[r.index] !== m.id &&
+                          Object.values(choices).includes(m.id)
+                        }
+                        onChange={() => {
+                          confirm(false);
+                          choose({ ...choices, [r.index]: m.id });
+                        }}
+                      />
+                      Link #{m.id} · {m.account} · {m.date} · {m.merchant} ·{" "}
+                      {m.reference || "No reference"} · {m.reason}
+                    </label>
+                  ))}
+                  <label>
+                    <input
+                      type="radio"
+                      name={"match" + r.index}
+                      checked={choices[r.index] === "separate"}
+                      onChange={() => {
+                        confirm(false);
+                        choose({ ...choices, [r.index]: "separate" });
+                      }}
+                    />
+                    Keep as a separate entry
+                  </label>
+                </fieldset>
+              ))}
+          </section>
+        )}
         <div className="surface spread finalize">
           <label className="tick">
             <input
               type="checkbox"
               checked={final}
-              disabled={!selected.length || busy}
+              disabled={
+                !selected.length ||
+                busy ||
+                selected.some((r) => matches[r.index] && !choices[r.index])
+              }
               onChange={(e) => confirm(e.target.checked)}
             />
             Finish this document and skip all unchecked rows permanently
           </label>
           <Button disabled={!final || busy} onClick={submit}>
-            Import {selected.length} verified
+            {Object.keys(matches).length
+              ? "Confirm reconciliation"
+              : "Import " + selected.length + " verified"}
           </Button>
         </div>
       </div>
@@ -483,7 +560,11 @@ export default function Documents({
               <p>
                 {j.kind} · {j.state}
                 {j.state === "Completed"
-                  ? " · " + j.imported.length + " imported"
+                  ? " · " +
+                    j.imported.length +
+                    " imported · " +
+                    j.linked +
+                    " linked"
                   : ""}
               </p>
             </div>

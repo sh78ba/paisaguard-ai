@@ -5,7 +5,7 @@ Status on 29 December 2026, IST. This is a local evidence record. It does not es
 ## Event checklist
 
 - Check the [official event page](https://www.sarvam.ai/year-end-hackathon) and [FAQ](https://www.sarvam.ai/year-end-hackathon/faq). The published window runs from midnight at the start of 25 December to **00:00 IST on 30 December 2026**. Finish on 29 December. Confirm any newer organizer directions in the Discord linked by the FAQ.
-- Select Resolution 03 as the main track. At least one Sarvam product is required. Use the exact product labels offered by the form. This project uses 105B, Document AI Extract and Saaras v4. Do not claim a different product if Extract is absent from a selector.
+- Select Resolution 03 as the main track. At least one Sarvam product is required. Use the exact product labels offered by the form. This project uses 105B, Document AI Extract, Saaras v4 and Bulbul. Do not claim a different product if Extract is absent from a selector.
 - The progress form takes the registered email, public GitHub link and product selection. It tracks progress separately from the final submission. Follow the organizers' Discord instructions for final delivery. Check all links signed out. No final form URL has been verified here.
 - Public repository readiness — local code, setup, images and [submission copy](SUBMISSION.md) prepared. Public visibility and remote history unverified. Local Git history shows commits on 25–28 December. No 29 December commit was made by the assistant. Never backdate work.
 - Demo readiness — [script](docs/demo-script.md), synthetic PDF download and local production journey verified. External app URL and recorded video pending.
@@ -33,3 +33,9 @@ The [progress log](PROGRESS.md) includes earlier tests. The final checks used th
 | [Saaras](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) | backend/speech.py · speech_to_text.transcribe, saaras:v4, hi-IN | The uploaded synthetic Hindi clip preserved ₹25,000 and triggered the purchase tool without transcription edits. English was verified earlier. No live Assamese or Hinglish claim. |
 
 The repeatable [Playwright journey](tests/live_journey.py) requires real service access. See README for input preparation and limitations. Desktop [screenshots](docs/screenshots) show the synthetic session.
+
+## Additional live evidence after Day 5
+
+- In a synthetic November demo, backend/insights.py called sarvam-105b through chat.completions_v2. The prioritize tool returned index 0 of two suggestions. The 71/100 score comes from Python.
+- [Bulbul](https://docs.sarvam.ai/api-reference/text-to-speech/convert) in backend/playback.py uses text_to_speech.convert with bulbul:v4-flash. A saved savings answer returned HTTP 200 from the playback endpoint for both en-IN and hi-IN. WAV durations measured 12.88 s and 7.76 s respectively. Chromium loaded a separate 13.68 s English reply. Audio quality was not evaluated by ear.
+- Reconciliation tests used synthetic extraction fixtures. No new live Document AI or Saaras verification was performed for this update.

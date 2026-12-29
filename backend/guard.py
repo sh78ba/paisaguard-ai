@@ -18,6 +18,8 @@ LIMITS = {
     "/api/agent": 12,
     "/api/documents": 10,
     "/api/speech": 15,
+    "/api/playback": 12,
+    "/api/prioritize": 10,
 }
 
 

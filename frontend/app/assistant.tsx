@@ -10,11 +10,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { api, money, SessionExpired } from "@/lib/api";
 import { wav } from "@/lib/voice";
+import { Playback } from "./insights";
 import { PlannerCard } from "./twin";
 import { Comparison, type Analysis } from "./purchase";
 
 type Result = { tool: string; data: unknown };
-type Turn = { question: string; answer: string; results: Result[] };
+type Turn = {
+  id?: number;
+  question: string;
+  answer: string;
+  results: Result[];
+};
 type Props = {
   month: string;
   busy: boolean;
@@ -190,6 +196,7 @@ export default function Assistant({ month, busy, run }: Props) {
         await stream(month, question, (event, value) => {
           if (event === "tool_started") setActivity(String(value));
           if (event === "tool_completed") setActivity("");
+          if (event === "saved") turn = { ...turn, id: Number(value) };
           if (event === "result")
             turn = { ...turn, results: [...turn.results, value as Result] };
           if (event === "delta")
@@ -444,6 +451,16 @@ export default function Assistant({ month, busy, run }: Props) {
               )}
             </div>
             <div aria-live="polite">{turn.answer}</div>
+            {turn.id && turn !== pending && (
+              <Playback
+                id={turn.id}
+                hindi={
+                  language === "Hindi" ||
+                  language === "Hinglish" ||
+                  /[अ-ह]/.test(turn.question)
+                }
+              />
+            )}
             {turn.results.map((result, j) => (
               <Card key={j} result={result} />
             ))}

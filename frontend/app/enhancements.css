@@ -1,0 +1,103 @@
+.pulse {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 18px;
+  margin-top: 20px;
+  background: linear-gradient(105deg, #131e1c, #161719 45%);
+}
+.score {
+  position: relative;
+  width: 92px;
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.score svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 6px;
+}
+.score circle + circle {
+  stroke: var(--color-primary);
+  stroke-linecap: round;
+}
+.score strong {
+  font: 500 32px/1 var(--serif);
+}
+.pulse summary,
+.pair summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  padding: 7px 0;
+}
+.pulse details > div {
+  padding: 8px 0;
+}
+.pulse p {
+  font-size: 13px;
+}
+.advice {
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+.advice small,
+.advice button,
+.listen {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.advice button {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  margin: 5px 0;
+}
+.listen {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.listen small {
+  flex-basis: 100%;
+}
+.listen audio {
+  width: min(100%, 320px);
+}
+.pair {
+  background: var(--color-tint);
+  border: 1px solid #386953;
+  border-radius: 12px;
+  padding: 16px;
+}
+.pair label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+}
+.pair input {
+  width: auto;
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+@media (max-width: 840px) {
+  .pulse {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .advice {
+    grid-column: 1/-1;
+    padding: 14px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .score {
+    width: 76px;
+  }
+}

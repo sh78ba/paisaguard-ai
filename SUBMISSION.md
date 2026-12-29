@@ -16,7 +16,7 @@ We designed it for salaried households, students and people with uneven income. 
 
 ## Technology
 
-Sarvam Document AI extracts entries. Saaras v4 turns speech into editable text. Sarvam 105B selects validated tools and organises explanations. FastAPI runs the calculations in Python using integer paise and Decimal. PostgreSQL stores owner-scoped data. Next.js and Recharts display the comparisons.
+Sarvam Document AI extracts entries. Saaras v4 turns speech into editable text. Bulbul reads verified answers aloud in English or summarises them in Hindi on request. Sarvam 105B selects validated tools and organises explanations. FastAPI runs the calculations in Python using integer paise and Decimal. PostgreSQL stores owner-scoped data. Next.js and Recharts display the comparisons.
 
 ## Potential impact and limits
 
