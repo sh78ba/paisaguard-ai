@@ -92,6 +92,7 @@ export default function Documents({
   const [doc, setDoc] = useState<Job | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [kind, setKind] = useState(kinds[0]);
+  const [consent, agree] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [message, say] = useState("");
   const [drag, setDrag] = useState(false);
@@ -119,9 +120,10 @@ export default function Documents({
     };
   }, [doc, processing]);
   function upload() {
-    if (!file) return;
+    if (!file || !consent) return;
     const body = new FormData();
     body.append("file", file);
+    body.append("consent", "true");
     run(async () => {
       const job = await api(
         "documents?kind=" + encodeURIComponent(kind),
@@ -134,6 +136,7 @@ export default function Documents({
           : "Upload received. You can leave while we process it.",
       );
       setFile(null);
+      agree(false);
       setJobs(await api("documents"));
     });
   }
@@ -410,9 +413,24 @@ export default function Documents({
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
-          if (!busy) setFile(e.dataTransfer.files[0] || null);
+          if (!busy) {
+            agree(false);
+            setFile(e.dataTransfer.files[0] || null);
+          }
         }}
       >
+        {file && (
+          <label className="tick">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={consent}
+              onChange={(e) => agree(e.target.checked)}
+            />
+            I consent to sending this file to Sarvam for extraction and merchant
+            categorisation.
+          </label>
+        )}
         <CloudUpload size={32} className="text-primary" />
         <h2>{file?.name || "Drop a document here"}</h2>
         <p>PDF, PNG, JPEG or TIFF · 8 MB · 20 pages · 24 MP</p>
@@ -422,6 +440,7 @@ export default function Documents({
           ref={picker}
           accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"
           onChange={(e) => {
+            agree(false);
             setFile(e.target.files?.[0] || null);
             e.target.value = "";
           }}
@@ -435,14 +454,14 @@ export default function Documents({
             {file ? "Change file" : "Choose file"}
           </Button>
           {file && (
-            <Button disabled={busy} onClick={upload}>
+            <Button disabled={busy || !consent} onClick={upload}>
               Upload & extract
             </Button>
           )}
         </div>
         <small>
-          Uploads go to Sarvam for extraction. Results stay in your account. Use
-          synthetic files for demos.
+          Use synthetic files. Never include bank passwords, OTPs, UPI PINs or
+          card security codes. Results stay in your account until deleted.
         </small>
       </div>
       <p role="status">{message}</p>
@@ -469,6 +488,26 @@ export default function Documents({
               </p>
             </div>
           </div>
+          {!active(j) && (
+            <Button
+              disabled={busy}
+              variant="ghost"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Delete this file’s local extraction and review data? Imported entries and chat history stay. Uploading again could create duplicates.",
+                  )
+                )
+                  run(async () => {
+                    await api("documents/" + j.id, "DELETE");
+                    setJobs(await api("documents"));
+                    say("Extraction deleted. Imported entries are unchanged.");
+                  });
+              }}
+            >
+              Delete document
+            </Button>
+          )}
           {active(j) && (
             <LoaderCircle
               aria-label="Processing"

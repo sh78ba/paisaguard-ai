@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -11,13 +12,16 @@ from fastapi import (
     Cookie,
     Depends,
     FastAPI,
+    Form,
     HTTPException,
     Response,
     UploadFile,
 )
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, text
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -45,9 +49,38 @@ from db import (
     database,
     settings,
 )
+from guard import Guard
 from statement import statement
 
-app = FastAPI()
+app = FastAPI(
+    debug=False,
+    docs_url=None if settings.secure_cookie else "/docs",
+    redoc_url=None,
+    openapi_url=None if settings.secure_cookie else "/openapi.json",
+)
+app.add_middleware(Guard)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.origins,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Content-Type"],
+    allow_credentials=True,
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    # Never echo rejected passwords, financial records or uploaded file contents.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {"loc": e["loc"], "msg": "Invalid value"} for e in exc.errors()[:5]
+            ]
+        },
+    )
+
+
 DB = Annotated[Session, Depends(database)]
 hasher = PasswordHasher()
 Month = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
@@ -55,20 +88,9 @@ Month = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
 
 @app.middleware("http")
 async def no_cache(request, call_next):
-    if request.method == "POST" and request.url.path.rstrip("/") == "/api/documents":
-        size = request.headers.get("content-length", "0")
-        if (
-            not size.isdecimal()
-            or len(size) > 12
-            or int(size) > extraction.LIMIT + 65536
-        ):
-            return Response(
-                '{"detail":"Choose one file up to 8 MB."}',
-                413,
-                media_type="application/json",
-            )
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -80,6 +102,8 @@ def health():
 @app.get("/api/ready")
 def ready(db: DB):
     try:
+        if db.scalar(text("select version_num from alembic_version")) != "d4_planning":
+            raise HTTPException(503, "Migration required.")
         db.execute(text("select id from transactions limit 1"))
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable") from None
@@ -107,6 +131,7 @@ Owner = Annotated[User, Depends(current)]
 
 
 class Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
     password: str = Field(min_length=10, max_length=128)
 
@@ -272,7 +297,7 @@ def insert(body: Entry, db: DB, user: Owner):
 
 
 @app.put("/api/transactions/{key}")
-def update(key: int, body: Entry, db: DB, user: Owner):
+def update_transaction(key: int, body: Entry, db: DB, user: Owner):
     return save(db, user, find(db, user, Transaction, key), body)
 
 
@@ -284,6 +309,16 @@ def delete(key: int, db: DB, user: Owner):
 
 
 class Question(BaseModel):
+    @field_validator("question")
+    @classmethod
+    def no_credentials(cls, value):
+        if re.search(
+            r"(?i)\b(otp|cvv|cvc|upi[ -]?pin|bank(?:ing)? password|one[ -]?time password)\b",
+            value,
+        ):
+            raise ValueError("Never share payment credentials.")
+        return value
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=800)
     month: Month
@@ -309,10 +344,19 @@ def sample(user: Owner):
 
 @app.post("/api/documents", status_code=202)
 def upload(
-    kind: documents.Kind, file: UploadFile, tasks: BackgroundTasks, db: DB, user: Owner
+    kind: documents.Kind,
+    file: UploadFile,
+    tasks: BackgroundTasks,
+    db: DB,
+    user: Owner,
+    consent: Annotated[bool, Form()] = False,
 ):
     name = (file.filename or "").replace("\\", "/").split("/")[-1]
     try:
+        if not consent:
+            raise HTTPException(
+                422, "Consent is required before sending a document to Sarvam."
+            )
         data = file.file.read(extraction.LIMIT + 1)
         if len(name) > 160 or not name.isprintable():
             raise ValueError("Invalid file name.")
@@ -337,6 +381,24 @@ def documents_list(db: DB, user: Owner):
 def document_detail(key: int, db: DB, user: Owner):
     documents.expire(db, user.id)
     return documents.serialize(find(db, user, Document, key), True)
+
+
+@app.delete("/api/documents/{key}")
+def remove_document(key: int, db: DB, user: Owner):
+    documents.expire(db, user.id)
+    doc = db.scalar(owned(Document, user).where(Document.id == key).with_for_update())
+    if doc is None:
+        raise HTTPException(404, "Document unavailable.")
+    if doc.state in documents.ACTIVE:
+        raise HTTPException(409, "Wait for processing to finish before deleting.")
+    db.execute(
+        update(Transaction)
+        .where(Transaction.user_id == user.id, Transaction.document_id == key)
+        .values(document_id=None, source_index=None)
+    )
+    db.delete(doc)
+    db.commit()
+    return {"ok": True}
 
 
 class ConfirmRow(Entry):
@@ -579,7 +641,7 @@ def forecast(month: Month, body: twin.Projection, db: DB, user: Owner):
 
 def save_goal(db, user, body, month, key=None):
     db.scalar(owned_lock(user))
-    item = find(db, user, Goal, key) if key else Goal(user_id=user.id)
+    item = find(db, user, Goal, key) if key is not None else Goal(user_id=user.id)
     others = sum(g.allocated for g in goals_for(db, user) if g.id != key)
     balance = finance.summary(*ledger(db, user), month)["balance"]
     if body.allocated + others > max(0, balance) and body.allocated > (

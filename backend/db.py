@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import (
     JSON,
@@ -25,12 +25,34 @@ class Settings(BaseSettings):
     )
     database_url: str
     sarvam_api_key: SecretStr | None = None
+    app_origin: str = ""
     sarvam_timeout: float = 20
+
+    @property
+    def origins(self):
+        if self.app_origin:
+            return [self.app_origin.rstrip("/")]
+        if self.secure_cookie:
+            return []
+        return [
+            f"http://{host}:{port}"
+            for host in ("localhost", "127.0.0.1")
+            for port in (3000, 3004)
+        ]
+
+    @field_validator("database_url")
+    @classmethod
+    def driver(cls, url):
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
+
     secure_cookie: bool = False
 
 
 settings = Settings()
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 def database():

@@ -27,7 +27,7 @@ def client(tmp_path):
 
     app.dependency_overrides[database] = temp_db
     try:
-        with TestClient(app) as c:
+        with TestClient(app, client=(tmp_path.name, 50000)) as c:
             yield c
     finally:
         app.dependency_overrides.clear()

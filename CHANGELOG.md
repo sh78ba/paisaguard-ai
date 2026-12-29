@@ -1,5 +1,12 @@
 # Changelog
 
+## Day 5 — 2026-12-29
+
+- Required per-file consent, added local extraction deletion and preserved verified ledger entries.
+- Restricted browser origins and request volumes, bounded request sizes, reduced sensitive error output and checked schema readiness.
+- Added production Docker builds, Render Blueprint, Vercel settings and a deployment runbook.
+- Added security regression coverage, a reusable live Playwright journey, genuine synthetic screenshots, integration evidence, a demo script and submission copy.
+
 ## Day 4 — 2026-12-28
 
 - Added baseline and scenario forecasts, editable income, ten changes, comparison charts, coverage and goal timelines.

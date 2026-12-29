@@ -285,8 +285,8 @@ export default function Assistant({ month, busy, run }: Props) {
         <h2>Ask PaisaGuard</h2>
         <p>
           Speak or type a question. Sarvam receives your question, recorded
-          audio and selected financial facts. Review voice transcripts before
-          sending.
+          audio and selected financial facts. Never share banking credentials or
+          payment codes. Review voice transcripts before sending.
         </p>
         <div className="voice-tools">
           <label>

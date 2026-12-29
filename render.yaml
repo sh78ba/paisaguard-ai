@@ -1,0 +1,26 @@
+databases:
+  - name: paisaguard-db
+    plan: free
+    databaseName: paisaguard
+    user: paisaguard
+    ipAllowList: []
+services:
+  - type: web
+    name: paisaguard-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/ready
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: paisaguard-db
+          property: connectionString
+      - key: SECURE_COOKIE
+        value: "true"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: APP_ORIGIN
+        sync: false

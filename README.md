@@ -2,6 +2,30 @@
 
 PaisaGuard AI helps you track spending and savings in Indian rupees. Explore a synthetic Indian household ledger, manage transactions and ask about the selected month's figures.
 
+**Sarvam Year-End Hackathon · Resolution 03 — Save More Money** · [Evidence](HACKATHON.md) · [Demo script](docs/demo-script.md) · [Submission draft](SUBMISSION.md)
+
+A bank balance alone cannot answer whether a phone is affordable after rent, debt payments and savings commitments. PaisaGuard turns reviewed transactions into an evidence-based spending review and a comparison of future cash flows. It supports editable voice questions, purchase comparisons, a financial twin and priority savings goals.
+
+![Synthetic financial overview](docs/screenshots/overview.png)
+
+Captured in a local Chromium demo — [Review](docs/screenshots/review.png) · [Money leaks](docs/screenshots/leaks.png) · [Voice result](docs/screenshots/voice.png) · [Financial twin](docs/screenshots/twin.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[Next.js and Recharts] -->|Same origin /api| API[FastAPI and Pydantic]
+  API -->|Owner-scoped SQLAlchemy| DB[(PostgreSQL)]
+  API -->|Consented uploads| Extract[Sarvam Document AI]
+  API -->|Short audio| STT[Saaras v4]
+  API --> Agent[Bounded tool runner]
+  Agent <-->|Tool selection and verified facts| LLM[Sarvam 105B]
+  Agent --> Calc[Python financial calculations]
+  API --> Calc
+```
+
+The frontend uses TypeScript, Tailwind CSS and shadcn/ui components. Alembic manages database changes. The backend uses the official Sarvam SDK for [105B chat and tool calls](https://docs.sarvam.ai/api/token-factory/chat-completions), [Document AI Extract](https://docs.sarvam.ai/doc-ai/extract/overview) and [Saaras transcription](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe). Docker builds are available for both services.
+
 ## Local setup
 
 Use Python 3.11, Node 22+ with npm and Docker Compose v2. From the repository root, generate a local password for a new database. The command preserves an existing backend/.env. If switching from an existing setup, use a fresh copy of the template and fill both password positions with the same URL-safe value.
@@ -85,7 +109,7 @@ Financing defaults to 12 months at 12% nominal annual interest with zero down. M
 For an existing installation, update packages with `python -m pip install -r requirements.txt` and run `alembic upgrade head` in the activated backend environment before restarting the API. No separate worker is needed.
 
 1. Choose **Explore demo → Documents → Download demo statement**. The synthetic Aranya Demo Bank PDF contains 19 December 2026 entries. Keep it open for comparison.
-2. Select **Bank statement**, drop the PDF or choose it, then click **Upload & extract**. Uploading sends the file to Sarvam. Unknown merchant descriptions may also go to Sarvam 105B for category suggestions. Use synthetic data only for demos.
+2. Select **Bank statement**, drop the PDF or choose it, read and tick the per-file consent box, then click **Upload & extract**. Uploading sends the file to Sarvam. Unknown merchant descriptions may also go to Sarvam 105B for category suggestions. Use synthetic data only for demos.
 3. Open **Review 19 rows** when processing finishes. Compare dates, amounts, descriptions, references and directions with the PDF. Correct categories and check the paying and receiving accounts for internal movements. Review the two same-day Zomato entries individually. Only tick **Verified** for rows you can confirm. Edits clear the tick. Leaving review discards unsaved edits.
 4. Confirm the selection and import once. Completion is final and unchecked rows are skipped. If you import all 19 synthetic entries, the demo will have 94 transactions. A repeated identical file returns the existing job. Different files may contain overlapping transactions, so compare against the ledger before importing.
 5. Open **Money leaks** for December. Inspect **Evidence**, then accept, dismiss or reset an idea. Dismissal excludes it from the overview estimate. Changing the underlying evidence can reset a decision. No action moves money or cancels a service.
@@ -108,10 +132,78 @@ Use Transactions to search by merchant, category or type in the selected month. 
 
 Account opening balances and positive transaction amounts use integer paise. Refunds reduce expenses in the month received. Enter credit purchases as expenses and the later payment once as a repayment. Transfers and repayments move money between owned accounts and have zero effect on consolidated cash flow. Available balance includes all opening balances and cumulative net flows through the selected month. It includes card liabilities. Savings rate is undefined without income. The selector lists months with entries.
 
-Argon2 passwords and one hashed, revocable 12-hour session per user back an HttpOnly SameSite Strict cookie. Queries filter by owner and PostgreSQL composite foreign keys enforce ownership. Demo ledgers persist after sign-out. This local prototype loads each user's ledger in memory and has no automated demo cleanup or abuse throttling. Keep it local pending production hardening.
+Argon2 passwords and one hashed, revocable 12-hour session per user back an HttpOnly SameSite Strict cookie. Queries filter by owner and PostgreSQL composite foreign keys enforce ownership. Demo ledgers persist after sign-out. Each ledger is loaded into memory. Demo accounts have no automatic cleanup. Use synthetic data only. This is a demonstration, not a bank integration or a service cleared for personal financial documents.
+
+## API and safeguards
+
+Next.js forwards /api requests to the configured backend. API responses use no-store. After sign-in the browser sends the session cookie. Locally, open /docs on the backend for exact request and response schemas. Interactive docs are disabled when SECURE_COOKIE is true.
+
+| Route under /api | Method and purpose |
+| --- | --- |
+| health, ready | GET process status and migrated database readiness |
+| demo, register, login, logout | POST create an isolated demo, create an account, sign in or revoke the session |
+| dashboard, transactions | GET optional month=YYYY-MM. POST transactions creates an entry. PUT or DELETE transactions/{id} changes an owned entry |
+| documents/demo.pdf, documents | GET the synthetic PDF or list jobs. POST documents?kind=Bank%20statement with multipart file and consent=true returns 202 |
+| documents/{id}, documents/{id}/confirm | GET job detail, DELETE local extraction or POST selected verified rows to confirm |
+| leaks/{id}, actions/{key} | PUT leak decisions or plan status and explicit confirmed amounts |
+| speech, agent, history, chat | POST speech?language=Hindi with multipart WAV, POST agent with question and month for SSE, GET history by month, POST chat for a single summary |
+| purchase, twin, planner, goals | POST purchase with month in JSON. POST twin and GET planner with month in query. POST goals or PUT goals/{id} with month in query. DELETE goals/{id} |
+
+Use a unique app password. Never send bank passwords, OTPs, UPI PINs or CVVs through documents, audio or chat. There is no bank login. The app blocks common credential labels in questions, but cannot reliably detect sensitive content in arbitrary files or speech. Review before sending. Document processing requires consent for each file. Deleting a finished job removes local extraction data and unlinks imported entries. Previously imported transactions, saved conversation snapshots and provider-side records are separate. Deletion clears the upload fingerprint, so check the ledger before uploading again. Active jobs must finish or expire first.
+
+The API checks write origins and applies fixed one-minute windows by connecting IP in a single process. Limits are 120 total writes, 10 login attempts, 6 registrations, 15 demos, 10 uploads, 12 agent calls and 15 requests each for speech and legacy chat. Shared proxies may group callers. Limits reset on restart. Use shared edge limits and a retention policy before wider use. SQL parameters are hidden in SQLAlchemy errors, request validation omits rejected values, and the container disables Uvicorn access logging. Keep provider logging and debug traces off. Never paste credentials into issues or screenshots.
 
 ## Checks
 
 In backend with the virtual environment active run `pytest -q`, `ruff check .`, `ruff format --check .` and `alembic check`. Tests migrate temporary SQLite files and mock Sarvam HTTP traffic. For migration rollback testing use only a disposable database since downgrade to base drops all application tables.
 
 In frontend run `npm run lint`, `npx prettier --check app components lib` and `npm run build`. Serve a completed build with `npm start`.
+
+Also run `npx tsc --noEmit` from frontend. From the root, the optional live Chromium test expects a fresh, locally hosted frontend on port 3004, the API on 18123 and a real API key. It sends synthetic material to Sarvam, uses credits, creates an isolated demo, verifies rows, imports them and deletes that demo's extraction. Use a WAV of the Hindi question in the demo script. On a Mac with the Lekha voice installed, generate it locally with the commands below. Use a separate Python environment for Playwright.
+
+```sh
+# Terminal one, with the migrated API already running
+cd frontend
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3004
+
+# Terminal two, from the repository root
+python3 -m venv /tmp/pg-browser
+/tmp/pg-browser/bin/python -m pip install playwright
+/tmp/pg-browser/bin/playwright install chromium
+say -v Lekha -o /tmp/paisa-hi.aiff "क्या मैं अगले महीने पच्चीस हज़ार रुपये का फोन खरीद सकता हूँ?"
+afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/paisa-hi.aiff /tmp/paisa-hi.wav
+/tmp/pg-browser/bin/python tests/live_journey.py --synthetic-hindi-wav /tmp/paisa-hi.wav
+```
+
+## Deployment runbook
+
+Use the following steps only when ready to publish. No hosted instance is assumed. The configuration targets a single small API instance and PostgreSQL on Render, and a Next.js application on Vercel. Review the [Render Blueprint reference](https://render.com/docs/blueprint-spec), [free-tier limits](https://render.com/docs/free) and [Vercel external rewrites](https://vercel.com/docs/rewrites). Free Render Postgres expires after 30 days. Back up anything needed before expiry. Cold starts, proxy timeouts and service credits can interrupt demos. Check plan availability and costs before confirming anything.
+
+| Variable | Location and value |
+| --- | --- |
+| DATABASE_URL | Backend only. Blueprint injects the private PostgreSQL URL. postgres:// and postgresql:// are normalised to the psycopg driver |
+| POSTGRES_PASSWORD | Local Compose only. Must match the local DATABASE_URL credential |
+| SARVAM_API_KEY | Backend secret. Use the Render secret input. Never set this in Vercel or in a build argument |
+| SARVAM_TIMEOUT | Backend timeout in seconds per SDK request, default 20 |
+| SECURE_COOKIE | true on HTTPS. false only for local HTTP |
+| APP_ORIGIN | Exact public frontend origin, with https and no path. Blank locally allows localhost and 127.0.0.1 on 3000 and 3004. In secure mode blank rejects browser writes |
+| PORT | Injected by Render. The API container defaults to 18123 |
+| API_ORIGIN | Frontend build variable. Use the Render service HTTPS origin without /api or a trailing slash. Rebuild after changes |
+| BUILD_STANDALONE | Frontend Docker build sets 1. Leave unset on Vercel |
+
+1. Review the diff, secrets, license decision and synthetic images locally. Back up any existing database. After owner approval, push the reviewed branch to GitHub. Do not publish local environment files.
+2. In Render choose New → Blueprint, connect the repository and select the branch containing root render.yaml. Review both free plans. Enter SARVAM_API_KEY as a secret. If the final frontend domain is unknown, use https://pending.invalid as APP_ORIGIN to block browser writes until step 4. Keep the database private. Apply only after reviewing cost and deployment settings.
+3. The API Docker entrypoint runs `alembic upgrade head` before starting one Uvicorn process. Check the deployment log for migration success and open /api/health and /api/ready on the Render HTTPS URL. Both must return 200. Copy only the service origin. For a failed migration inspect the revision and restore a backup if needed. Never downgrade a populated database to base.
+4. In Vercel choose Add New → Project, import the same repository and set Root Directory to frontend. Select Next.js. Set API_ORIGIN in Production to the service origin from step 3. Deploy with frontend/vercel.json. Copy the assigned production HTTPS origin into Render APP_ORIGIN and restart the API. Allow only the canonical site. The browser uses same-origin /api URLs through Next rewrites, so it needs no database or Sarvam keys.
+5. Check /api/ready through the frontend in a private browser window. Choose Explore demo to seed a new synthetic profile. Verify document consent, extraction, review, Hindi audio, assistant streaming, comparison, goals, deletion and sign-out. Test microphone permission over HTTPS. Check errors and hosting limits if a long or large request fails. Use the one-page PDF for the demo.
+6. For future releases redeploy the API manually with the reviewed migration first. The Blueprint disables automatic API deployments. Rebuild Vercel for frontend or API_ORIGIN changes. Keep a local demo ready if a service sleeps.
+
+Build both images locally without secrets from the repository root. The frontend image embeds its API origin at build time. The default assumes a Docker network where the API service is named backend.
+
+```sh
+docker build -t paisaguard-api:day5 backend
+docker build -t paisaguard-web:day5 frontend
+```
+
+No open-source license has been selected. The owner must approve licensing before adding a license file.

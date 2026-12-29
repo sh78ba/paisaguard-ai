@@ -106,6 +106,7 @@ def upload(c, extra=b""):
         c.post(
             "/api/documents",
             params={"kind": "Bank statement"},
+            data={"consent": "true"},
             files={"file": ("demo.pdf", statement() + extra, "application/pdf")},
         )
         .raise_for_status()
